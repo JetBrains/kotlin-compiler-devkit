@@ -1,27 +1,20 @@
 package org.jetbrains.kotlin.test.helper.github
 
 import com.intellij.openapi.components.service
+import com.intellij.openapi.diagnostic.Logger
 import com.intellij.openapi.project.Project
-import java.net.URLEncoder
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import org.jetbrains.plugins.github.GithubIcons
-import org.jetbrains.plugins.github.api.GHRepositoryCoordinates
-import org.jetbrains.plugins.github.api.GHRepositoryPath
-import org.jetbrains.plugins.github.api.GHGQLRequests
-import org.jetbrains.plugins.github.api.GithubApiContentHelper
-import org.jetbrains.plugins.github.api.GithubApiRequest
-import org.jetbrains.plugins.github.api.GithubApiRequestExecutor
-import org.jetbrains.plugins.github.api.GithubApiResponse
-import org.jetbrains.plugins.github.api.GithubServerPath
+import org.jetbrains.plugins.github.api.*
 import org.jetbrains.plugins.github.api.data.GithubIssueState
 import org.jetbrains.plugins.github.api.data.pullrequest.GHPullRequest
 import org.jetbrains.plugins.github.api.data.pullrequest.GHPullRequestRestIdOnly
 import org.jetbrains.plugins.github.api.data.pullrequest.toPRIdentifier
-import org.jetbrains.plugins.github.api.executeSuspend
 import org.jetbrains.plugins.github.authentication.GHAccountsUtil
 import org.jetbrains.plugins.github.authentication.accounts.GHAccountManager
 import org.jetbrains.plugins.github.pullrequest.ui.GHPRProjectViewModel
 import org.jetbrains.plugins.github.util.GHHostedRepositoriesManager
+import java.net.URLEncoder
 import kotlin.coroutines.cancellation.CancellationException
 
 /**
@@ -162,6 +155,7 @@ internal class DefaultGitHubPullRequestSource : GitHubPullRequestSource {
      * are `@ApiStatus.Internal1`, and this is the only way to open a pull request in it, so their use
      * here is deliberate (the action is hidden without the GitHub integration anyway).
      */
+    @Suppress("JetBrainsInternalApiUsage")
     override suspend fun openPullRequestInToolWindow(
         project: Project,
         pullRequest: BranchPullRequest,
@@ -186,6 +180,7 @@ internal class DefaultGitHubPullRequestSource : GitHubPullRequestSource {
     } catch (exception: CancellationException) {
         throw exception
     } catch (exception: Throwable) {
+        Logger.getInstance(DefaultGitHubPullRequestSource::class.java).error(exception)
         OpenPullRequestInToolWindowResult.Failed(exception.message ?: "Opening the pull request in the tool window failed")
     }
 
