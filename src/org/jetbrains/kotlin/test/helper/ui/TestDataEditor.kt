@@ -1,7 +1,6 @@
 package org.jetbrains.kotlin.test.helper.ui
 
 import com.intellij.codeHighlighting.BackgroundEditorHighlighter
-import com.intellij.codeInsight.hints.JavaTypeHintsPresentationFactory.Companion.presentation
 import com.intellij.execution.ExecutionListener
 import com.intellij.execution.ExecutionManager
 import com.intellij.execution.process.ProcessHandler
@@ -11,16 +10,10 @@ import com.intellij.ide.structureView.StructureViewBuilder
 import com.intellij.ide.util.PropertiesComponent
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.actionSystem.*
-import com.intellij.openapi.actionSystem.ex.ActionUtil
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.editor.Editor
 import com.intellij.openapi.editor.event.VisibleAreaEvent
-import com.intellij.openapi.fileEditor.FileEditor
-import com.intellij.openapi.fileEditor.FileEditorLocation
-import com.intellij.openapi.fileEditor.FileEditorState
-import com.intellij.openapi.fileEditor.FileEditorStateLevel
-import com.intellij.openapi.fileEditor.TextEditor
-import com.intellij.openapi.project.DumbService
+import com.intellij.openapi.fileEditor.*
 import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.util.Key
 import com.intellij.openapi.util.Pair
@@ -32,11 +25,11 @@ import com.intellij.ui.JBSplitter
 import com.intellij.util.SingleAlarm
 import com.intellij.util.messages.Topic
 import com.intellij.util.ui.JBUI
-import org.jetbrains.kotlin.idea.gradleTooling.get
 import org.jetbrains.kotlin.test.helper.actions.ChooseAdditionalFileAction
 import org.jetbrains.kotlin.test.helper.actions.GeneratedTestComboBoxAction
 import org.jetbrains.kotlin.test.helper.allExtensions
 import org.jetbrains.kotlin.test.helper.state.PreviewEditorState
+import org.jetbrains.kotlin.test.helper.ui.TestDataEditor.Companion.WRAPPED_COMPONENT_KEY
 import java.beans.PropertyChangeEvent
 import java.beans.PropertyChangeListener
 import javax.swing.JComponent
@@ -266,10 +259,6 @@ class TestDataEditor(
         val generatedTestComboBoxAction = GeneratedTestComboBoxAction(baseEditor)
 
         val connection = baseEditor.editor.project?.messageBus?.connect(this)
-
-        connection?.subscribe(DumbService.DUMB_MODE, object : DumbService.DumbModeListener {
-            override fun exitDumbMode() = generatedTestComboBoxAction.state.updateTestsList()
-        })
 
         connection?.subscribe(ExecutionManager.EXECUTION_TOPIC, object : ExecutionListener {
             override fun processTerminated(
