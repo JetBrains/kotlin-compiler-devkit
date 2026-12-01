@@ -12,10 +12,14 @@ import org.jetbrains.plugins.github.api.data.pullrequest.GHPullRequestRestIdOnly
 import org.jetbrains.plugins.github.api.data.pullrequest.toPRIdentifier
 import org.jetbrains.plugins.github.authentication.GHAccountsUtil
 import org.jetbrains.plugins.github.authentication.accounts.GHAccountManager
+import org.jetbrains.plugins.github.pullrequest.ui.GHPRConnectedProjectViewModel
 import org.jetbrains.plugins.github.pullrequest.ui.GHPRProjectViewModel
 import org.jetbrains.plugins.github.util.GHHostedRepositoriesManager
 import java.net.URLEncoder
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.reflect.full.callSuspendBy
+import kotlin.reflect.full.declaredMemberFunctions
+import kotlin.reflect.full.instanceParameter
 
 /**
  * Registered through github-integration.xml, so this class is only loaded when the GitHub
@@ -150,6 +154,11 @@ internal class DefaultGitHubPullRequestSource : GitHubPullRequestSource {
         false
     }
 
+    @Suppress("JetBrainsInternalApiUsage")
+    private val activateAndAwaitProjectFunction by lazy {
+        GHPRProjectViewModel::class.declaredMemberFunctions.find { it.name == "activateAndAwaitProject" }
+    }
+
     /**
      * The tool window offers no public API: `GHPRProjectViewModel` and `GHPRConnectedProjectViewModel`
      * are `@ApiStatus.Internal1`, and this is the only way to open a pull request in it, so their use
@@ -169,13 +178,21 @@ internal class DefaultGitHubPullRequestSource : GitHubPullRequestSource {
 
         val projectViewModel = project.service<GHPRProjectViewModel>()
         projectViewModel.loginIfPossible()
-        projectViewModel.activateAndAwaitProject {
+        val function = activateAndAwaitProjectFunction
+            ?: return OpenPullRequestInToolWindowResult.Failed("Function 'activateAndAwaitProject' not found")
+        val action: GHPRConnectedProjectViewModel.() -> Unit = {
             /* The tool window may be connected to another repository, whose pull request of the
                same number is not this one. */
             if (repository == kotlinRepositoryCoordinates) {
                 viewPullRequest(pullRequestIdentifier)
             }
         }
+        function.callSuspendBy(
+            mapOf(
+                function.instanceParameter!! to projectViewModel,
+                function.parameters.first { it.name == "action" } to action,
+            )
+        )
         OpenPullRequestInToolWindowResult.Opened
     } catch (exception: CancellationException) {
         throw exception
