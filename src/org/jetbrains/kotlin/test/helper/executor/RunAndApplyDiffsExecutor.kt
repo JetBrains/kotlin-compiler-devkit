@@ -12,7 +12,9 @@ class RunAndApplyDiffsExecutor : Executor() {
         const val EXECUTOR_ID = "RunAndApplyDiffs"
 
         init {
-            ExternalSystemUtil.registerRunnerId(EXECUTOR_ID, RunAndApplyDiffsProgramRunner.RUNNER_ID)
+            if (ExternalSystemUtil.getRunnerId(EXECUTOR_ID) == null) {
+                ExternalSystemUtil.registerRunnerId(EXECUTOR_ID, RunAndApplyDiffsProgramRunner.RUNNER_ID)
+            }
         }
 
         fun getInstance(): Executor {
