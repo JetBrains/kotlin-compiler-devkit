@@ -11,7 +11,6 @@ import com.intellij.openapi.ui.MessageType
 import com.intellij.openapi.ui.Messages
 import com.intellij.openapi.wm.WindowManager
 import com.intellij.psi.JavaPsiFacade
-import com.intellij.psi.PsiNameIdentifierOwner
 import com.intellij.psi.search.GlobalSearchScope
 import org.jetbrains.kotlin.test.helper.actions.TestDescription
 import org.jetbrains.kotlin.test.helper.gradle.computeGradleCommandLine
@@ -125,14 +124,9 @@ private fun resolveTestDescriptions(tests: Collection<String>, project: Project)
         val declaration = clazz.methods.find { it.name == lastPart }
             ?: clazz.innerClasses.find { it.name == lastPart }
 
-        if (declaration != null) {
-            if (declaration.hasAnnotation("org.jetbrains.kotlin.test.TestMetadata")) {
-                TestDescription.ExistingTest(declaration)
-            } else {
-                null
-            }
-        } else {
-            TestDescription.GeneratedOnTheFly.ByMethodName(clazz, lastPart)
+        when {
+            declaration != null -> TestDescription.ExistingTest(declaration)
+            else -> TestDescription.GeneratedOnTheFly.ByMethodName(clazz, lastPart)
         }
     }
 }
