@@ -170,6 +170,14 @@ The "Remote Run" tool window launches and follows the aggregate TeamCity test ru
 
 See [docs/remote-run.md](docs/remote-run.md) for details.
 
+### Collapsing Test Data and Generated Tests in Changes Trees
+
+The **Group By** menu (the eye icon in the toolbar of the Git log's changed files panel, the Commit tool window, etc.)
+has two extra options that move files into a separate, collapsed node, so they don't clutter the list of changes:
+
+- **Test Data**: files from `testData` directories and from the test data paths configured in the plugin settings
+- **Generated Tests**: files from `tests-gen` directories
+
 <!-- Plugin description end -->
 
 ## Build plugin from sources
