@@ -152,6 +152,15 @@
         <findUsagesHandlerFactory
                 implementation="org.jetbrains.kotlin.test.helper.findusages.FirElementFindUsagesHandlerFactory"
                 order="first"/>
+
+        <!-- Keys must match `CollapsedChangesGroup.groupingKey`. -->
+        <!-- Weights are higher than for 'repository' (30), so these group nodes are placed closest to the root. -->
+        <changesGroupingPolicy key="kotlin.compiler.devkit.generated.tests"
+                               weight="40"
+                               implementationClass="org.jetbrains.kotlin.test.helper.vcs.GeneratedTestsChangesGroupingPolicyFactory"/>
+        <changesGroupingPolicy key="kotlin.compiler.devkit.test.data"
+                               weight="35"
+                               implementationClass="org.jetbrains.kotlin.test.helper.vcs.TestDataChangesGroupingPolicyFactory"/>
     </extensions>
 
     <extensions defaultExtensionNs="org.jetbrains.kotlin">
@@ -336,6 +345,20 @@
                 text="Remove LATEST__LV__DIFFERENCE"
                 description="Adds the LATEST_LV_DIFFERENCE directive">
             <add-to-group group-id="TestTreePopupMenu" anchor="last"/>
+        </action>
+
+        <action id="ChangesView.GroupBy.KotlinTestData"
+                class="org.jetbrains.kotlin.test.helper.vcs.SetTestDataChangesGroupingAction"
+                text="Test Data"
+                description="Collapse files from 'testData' directories and test data paths from the plugin settings into a separate node">
+            <add-to-group group-id="ChangesView.GroupBy" anchor="last"/>
+        </action>
+
+        <action id="ChangesView.GroupBy.KotlinGeneratedTests"
+                class="org.jetbrains.kotlin.test.helper.vcs.SetGeneratedTestsChangesGroupingAction"
+                text="Generated Tests"
+                description="Collapse files from 'tests-gen' directories into a separate node">
+            <add-to-group group-id="ChangesView.GroupBy" anchor="last"/>
         </action>
     </actions>
 
