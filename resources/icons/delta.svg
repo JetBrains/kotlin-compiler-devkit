@@ -1,0 +1,11 @@
+<!-- Delta (delta.labs.jb.gg): a rounded triangle in a violet-to-blue gradient with a white code glyph. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 32 32" fill="none">
+    <defs>
+        <linearGradient id="deltaGradient" x1="5" y1="5" x2="27" y2="29" gradientUnits="userSpaceOnUse">
+            <stop stop-color="#8b5cf6"/>
+            <stop offset="1" stop-color="#167dff"/>
+        </linearGradient>
+    </defs>
+    <path d="M16 5.5 28 26.5H4z" fill="url(#deltaGradient)" stroke="url(#deltaGradient)" stroke-width="4" stroke-linejoin="round"/>
+    <path d="M12.6 16.6 8.9 20.3l3.7 3.7M19.4 16.6l3.7 3.7-3.7 3.7" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

@@ -173,6 +173,14 @@ class GitHubPullRequestListingTest {
     }
 
     @Test
+    fun readsTheDeltaUrlOfAPullRequest() {
+        assertEquals(
+            "https://delta.labs.jb.gg/#/JetBrains/kotlin/pull/10625",
+            kotlinPullRequestDeltaUrl(10625),
+        )
+    }
+
+    @Test
     fun percentEncodesSpecialCharactersOfTheCompareUrlBranch() {
         assertEquals(
             "https://github.com/JetBrains/kotlin/compare/master...fix%23123",

@@ -259,6 +259,7 @@ private class RemoteRunToolWindowPanel(
             LaunchSafeMergeDryRunAction(),
             OpenPullRequestAction(),
             OpenPullRequestInIdeAction(),
+            OpenPullRequestInDeltaAction(),
             CreatePullRequestAction(),
             SafeMergeBotCommandAction(
                 SafeMergeBotCommand.SAFE_MERGE,
@@ -983,6 +984,25 @@ private class RemoteRunToolWindowPanel(
         override fun actionPerformed(e: AnActionEvent) {
             val pullRequestUrl = selectedBranchNode()?.pullRequest?.url ?: return
             BrowserUtil.browse(pullRequestUrl)
+        }
+    }
+
+    /* Context menu action: opens the open or merged pull request of the right-clicked branch in Delta. */
+    private inner class OpenPullRequestInDeltaAction : AnAction(
+        MyBundle.message("teamcity.toolwindow.open.pull.request.in.delta.text"),
+        MyBundle.message("teamcity.toolwindow.open.pull.request.in.delta.description"),
+        DeltaIcons.Delta,
+    ), DumbAware {
+        override fun getActionUpdateThread() = ActionUpdateThread.EDT
+
+        /* Only branches with a pull request offer the action at all. */
+        override fun update(e: AnActionEvent) {
+            e.presentation.isVisible = selectedBranchNode()?.pullRequest != null
+        }
+
+        override fun actionPerformed(e: AnActionEvent) {
+            val pullRequestNumber = selectedBranchNode()?.pullRequest?.number ?: return
+            BrowserUtil.browse(kotlinPullRequestDeltaUrl(pullRequestNumber))
         }
     }
 

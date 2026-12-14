@@ -13,6 +13,12 @@ internal const val GITHUB_KOTLIN_REPOSITORY: String = "$GITHUB_KOTLIN_REPOSITORY
 internal fun kotlinPullRequestUrl(number: Long): String = "https://$GITHUB_URL/$GITHUB_KOTLIN_REPOSITORY/pull/$number"
 
 /**
+ * The web URL of a `JetBrains/kotlin` pull request in Delta, the pull request review tool.
+ */
+internal fun kotlinPullRequestDeltaUrl(number: Long): String =
+    "https://delta.labs.jb.gg/#/$GITHUB_KOTLIN_REPOSITORY/pull/$number"
+
+/**
  * The web URL of the GitHub compare page that creates a `JetBrains/kotlin` pull request for
  * [branchName]; `master` is the repository's default branch. Slashes stay literal, like in the
  * compare URLs of branches with a slash in their name, everything else is percent-encoded.
