@@ -270,8 +270,8 @@ private class RemoteRunToolWindowPanel(
            right-clicking inside a multi-selection keeps it. Every node type gets its own menu with
            only the actions that apply to it. */
         val branchPopupMenu = createPopupMenu(
-            LaunchSelectedBranchAction(),
-            LaunchSafeMergeDryRunAction(),
+            CheckoutBranchAction(),
+            ShowBranchInLogAction(),
             OpenPullRequestAction(),
             OpenPullRequestInIdeAction(),
             OpenPullRequestInDeltaAction(),
@@ -282,9 +282,14 @@ private class RemoteRunToolWindowPanel(
                 MyBundle.message("teamcity.toolwindow.bot.safe.merge.description"),
                 SafeMergeIcons.SafeMerge,
             ),
-            CheckoutBranchAction(),
-            ShowBranchInLogAction(),
-            RefreshBranchAction(),
+            DefaultActionGroup(
+                MyBundle.message("teamcity.toolwindow.teamcity.group"),
+                listOf(
+                    LaunchSelectedBranchAction(),
+                    LaunchSafeMergeDryRunAction(),
+                    RefreshBuildsAction(),
+                )
+            ).apply { isPopup = true }
         )
         val runExecutor = DefaultRunExecutor.getRunExecutorInstance()
         val debugExecutor = DefaultDebugExecutor.getDebugExecutorInstance()
@@ -927,7 +932,7 @@ private class RemoteRunToolWindowPanel(
     }
 
     /* Context menu action: fetches the aggregate builds of the right-clicked branch on demand. */
-    private inner class RefreshBranchAction : AnAction(
+    private inner class RefreshBuildsAction : AnAction(
         MyBundle.message("teamcity.toolwindow.refresh.branch.text"),
         MyBundle.message("teamcity.toolwindow.refresh.branch.description"),
         AllIcons.Actions.Refresh,
