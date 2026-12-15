@@ -25,9 +25,10 @@ internal const val SAFE_MERGE_COORDINATOR_BUILD_TYPE_ID: String = "Kotlin_Kotlin
 internal const val FETCHED_BUILDS_PER_BRANCH: Int = 5
 
 /**
- * How many of the most recently checked out local branches get their aggregate builds fetched.
+ * How many requests for the builds of branches run at the same time; every branch takes two, for its
+ * aggregate builds and its safe merges.
  */
-internal const val FETCHED_RECENT_BRANCH_COUNT: Int = 10
+internal const val MAX_PARALLEL_BRANCH_BUILD_REQUESTS: Int = 20
 
 /**
  * TeamCity reports the default branch as `<default>`; the default branch of the Kotlin monorepo is 'master'.
@@ -49,10 +50,13 @@ internal data class FetchedTeamCityBuild(
 /**
  * The outcome of one branch-builds fetch round: the fetched builds and whether TeamCity was reachable at all.
  * [isFailed] is only true when every request of the round failed, so partial outages stay silent.
+ *
+ * @property failedBranchNames the branches with a failed request, whose builds may be incomplete.
  */
 internal data class FetchedBranchBuildsResult(
     val builds: List<FetchedTeamCityBuild>,
     val isFailed: Boolean,
+    val failedBranchNames: Set<String> = emptySet(),
 )
 
 /**

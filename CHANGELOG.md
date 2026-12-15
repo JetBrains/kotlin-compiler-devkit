@@ -18,6 +18,8 @@
 - Add "Remove Branches of Merged or Closed Pull Requests" to the toolbar of the "Remote Run" tool window. It lists the
   local branches whose pull request is merged or closed and removes the selected ones.
 - Add "Show in Git Log" to the context menu of a branch in the "Remote Run" tool window.
+- Fetch the TeamCity builds of the checked out branch and of every branch with an open or merged pull request in the
+  "Remote Run" tool window instead of the 10 most recently checked out branches. Use "Refresh Branch" for other branches.
 
 ## 1.0.155
 - Add the "Remote Run" tool window: launch, follow and stop aggregate TeamCity test runs for local branches, with test

@@ -409,14 +409,15 @@ private class RemoteRunToolWindowPanel(
     }
 
     /**
-     * Builds are polled only while the tool window is visible; showing it refreshes right away.
+     * Builds are polled only while the tool window is visible; showing it refreshes right away. The
+     * pull requests are requested first, since they decide which branches the builds are fetched for.
      */
     private fun updatePollingActivity() {
         if (project.isDisposed) return
 
         val isVisible = toolWindow.isVisible
-        TeamCityBuildStatusService.getInstance(project).setPollingActive(isVisible)
         if (isVisible) requestPullRequestRefresh()
+        TeamCityBuildStatusService.getInstance(project).setPollingActive(isVisible)
         if (isVisible) elapsedTimeTimer.start() else elapsedTimeTimer.stop()
     }
 
@@ -994,8 +995,9 @@ private class RemoteRunToolWindowPanel(
         }
 
         override fun actionPerformed(e: AnActionEvent) {
-            TeamCityBuildStatusService.getInstance(project).requestRefresh()
+            /* The pull requests decide which branches the builds are fetched for, so they come first. */
             requestPullRequestRefresh()
+            TeamCityBuildStatusService.getInstance(project).requestRefresh()
         }
     }
 

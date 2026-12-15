@@ -7,11 +7,14 @@ import com.intellij.openapi.project.Project
 import com.intellij.util.io.HttpRequests
 import com.intellij.util.messages.Topic
 import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
-import org.jetbrains.kotlin.test.helper.git.Git
-import org.jetbrains.kotlin.test.helper.git.kotlinMonorepoRepository
+import org.jetbrains.kotlin.test.helper.git.currentBranchName
+import org.jetbrains.kotlin.test.helper.github.BranchPullRequest
+import org.jetbrains.kotlin.test.helper.github.GitHubPullRequestService
 
 internal fun interface BuildStatusesListener {
     fun buildStatusesChanged()
@@ -30,10 +33,11 @@ internal enum class TeamCityFetchState { IN_PROGRESS, COMPLETED, NO_BUILDS_FOUND
 /**
  * Caches the live status of every TeamCity build the tool window shows; the tool window reads only this cache.
  *
- * That covers the remembered builds launched from the IDE, the latest aggregate builds of the most
- * recently checked out branches (fetched in the same rounds, together with their safe merges — the
- * aggregate gate builds the Safe-Merge Coordinator launched) and the builds fetched on demand per
- * branch ([requestBranchRefresh]); the fetched builds live in memory only (never persisted).
+ * That covers the remembered builds launched from the IDE, the latest aggregate builds of the
+ * checked out branch and the branches with a pull request (fetched in the same rounds once the pull
+ * requests are resolved, together with their safe merges — the aggregate gate builds the Safe-Merge
+ * Coordinator launched) and the builds fetched on demand per branch ([requestBranchRefresh]); the
+ * fetched builds live in memory only (never persisted).
  * Everything is fetched via guest REST while [setPollingActive] is on (the Remote Run tool window is
  * visible), plus once per [requestRefresh] (the refresh button, or right after launching a build).
  * Finished builds are final, so their statuses are fetched only until their finished status is known.
@@ -48,6 +52,12 @@ internal class TeamCityBuildStatusService(private val project: Project, private 
         private val schedulingPollingInterval = 15.seconds
         private val connectTimeout = 5.seconds
         private val requestTimeout = 10.seconds
+
+        /**
+         * After this time a round goes on with the pull requests resolved so far, so GitHub being
+         * slow or unreachable does not keep the launched builds from being updated.
+         */
+        private val pullRequestsTimeout = 30.seconds
 
         val STATUSES_CHANGED_TOPIC: Topic<BuildStatusesListener> =
             Topic("TeamCity build statuses changed", BuildStatusesListener::class.java)
@@ -81,6 +91,12 @@ internal class TeamCityBuildStatusService(private val project: Project, private 
     @Volatile
     private var automaticallyFetchedBranchNames: Set<String> = emptySet()
 
+    /**
+     * The branches whose builds the rounds fetched since the last [requestRefresh].
+     */
+    @Volatile
+    private var alreadyFetchedBranchNames: Set<String> = emptySet()
+
     @Volatile
     private var fetchStateValue: TeamCityFetchState = TeamCityFetchState.COMPLETED
 
@@ -111,9 +127,9 @@ internal class TeamCityBuildStatusService(private val project: Project, private 
     internal var fetchBranchBuilds: suspend (List<String>) -> FetchedBranchBuildsResult = ::fetchBranchBuildsFromTeamCity
 
     /**
-     * Replaced in tests to avoid depending on a git repository.
+     * The branches whose builds a round fetches; replaced in tests to avoid depending on pull requests.
      */
-    internal var associatedBranchNames: suspend () -> List<String> = ::monorepoLocalBranchNames
+    internal var associatedBranchNames: suspend () -> List<String> = ::currentAndPullRequestBranchNames
 
     fun status(buildId: String): TeamCityBuildStatus? = statuses[buildId]
 
@@ -132,6 +148,7 @@ internal class TeamCityBuildStatusService(private val project: Project, private 
     internal fun clearFetchedBranchBuilds() {
         fetchedBuildsCache = emptyList()
         automaticallyFetchedBranchNames = emptySet()
+        alreadyFetchedBranchNames = emptySet()
         updateStatuses(emptyMap())
     }
 
@@ -165,9 +182,11 @@ internal class TeamCityBuildStatusService(private val project: Project, private 
     }
 
     /**
-     * Runs one refresh round immediately, regardless of the polling loop.
+     * Runs one refresh round immediately, regardless of the polling loop. Unlike the rounds of that
+     * loop, it fetches the builds of merged pull requests again.
      */
     fun requestRefresh() {
+        synchronized(this) { alreadyFetchedBranchNames = emptySet() }
         scope.launch {
             refreshOnce()
         }
@@ -190,16 +209,16 @@ internal class TeamCityBuildStatusService(private val project: Project, private 
         var branchBuildsResult: FetchedBranchBuildsResult? = null
         try {
             branchBuildsResult = try {
+                val associatedBranchNames = associatedBranchNames()
                 val rememberedBuilds = RememberedTeamCityBuildStore.getInstance(project).builds()
-                val recentBranchNames = associatedBranchNames()
                 val unfinishedSafeMergeBranchNames = branchesWithUnfinishedSafeMerges(rememberedBuilds, statuses)
-                branchNames = (recentBranchNames + unfinishedSafeMergeBranchNames).distinct()
+                branchNames = (associatedBranchNames + unfinishedSafeMergeBranchNames).distinct()
                 automaticallyFetchedBranchNames = branchNames.toSet()
                 fetchBranchBuilds(branchNames)
             } catch (exception: CancellationException) {
                 throw exception
             } catch (exception: Exception) {
-                logger.debug("Unable to fetch the aggregate TeamCity builds of the local branches", exception)
+                logger.debug("Unable to fetch the aggregate TeamCity builds of the listed branches", exception)
                 null
             }
 
@@ -219,6 +238,8 @@ internal class TeamCityBuildStatusService(private val project: Project, private 
                 val mergedBuilds = mergeFetchedBranchBuilds(fetchedBuildsCache, branchNames, branchBuildsResult.builds)
                 val fetchedBuildsChanged = fetchedBuildsCache != mergedBuilds
                 fetchedBuildsCache = mergedBuilds
+                val completeBranchNames = branchNames - branchBuildsResult.failedBranchNames
+                synchronized(this) { alreadyFetchedBranchNames += completeBranchNames }
 
                 /* Build metadata can change without a status change, e.g. when a branch was renamed locally. */
                 if (fetchedBuildsChanged) publishStatusesChanged()
@@ -401,21 +422,23 @@ internal class TeamCityBuildStatusService(private val project: Project, private 
      * The real fetch; internal so tests can restore it after replacing [fetchBranchBuilds].
      *
      * Every branch's aggregate builds and — except for 'master' — its safe merges are queried in
-     * parallel, plus the build queue once; a branch whose request fails is skipped, and the round only
-     * counts as failed when no request reached TeamCity at all.
+     * parallel, up to [MAX_PARALLEL_BRANCH_BUILD_REQUESTS] at a time, plus the build queue once; a
+     * branch whose request fails is skipped, and the round only counts as failed when no request
+     * reached TeamCity at all.
      */
     internal suspend fun fetchBranchBuildsFromTeamCity(branchNames: List<String>): FetchedBranchBuildsResult {
         if (branchNames.isEmpty()) return FetchedBranchBuildsResult(emptyList(), isFailed = false)
 
         return coroutineScope {
-            val localBranchNames = branchNames.toSet()
-            val queuedBuildsDeferred = async { fetchQueuedAggregateBuilds(localBranchNames) }
+            val branchRequests = Semaphore(MAX_PARALLEL_BRANCH_BUILD_REQUESTS)
+            val safeMergeBranchNames = branchNames.filterNot { branchName -> branchName == MASTER_BRANCH_NAME }
+            val queuedBuildsDeferred = async { fetchQueuedAggregateBuilds(branchNames.toSet()) }
             val branchBuildsDeferreds = branchNames.map { branchName ->
-                async { fetchBranchBuildsForBranch(branchName) }
+                async { branchRequests.withPermit { fetchBranchBuildsForBranch(branchName) } }
             }
-            val safeMergeBuildsDeferreds = branchNames
-                .filterNot { branchName -> branchName == MASTER_BRANCH_NAME }
-                .map { branchName -> async { fetchSafeMergeBuildsForBranch(branchName) } }
+            val safeMergeBuildsDeferreds = safeMergeBranchNames.map { branchName ->
+                async { branchRequests.withPermit { fetchSafeMergeBuildsForBranch(branchName) } }
+            }
 
             val queuedBuilds = queuedBuildsDeferred.await()
             val branchBuilds = branchBuildsDeferreds.awaitAll()
@@ -425,10 +448,15 @@ internal class TeamCityBuildStatusService(private val project: Project, private 
             val reachedTeamCity = queuedBuilds != null ||
                 branchBuilds.any { it != null } ||
                 safeMergeBuilds.any { it != null }
+            val failedBranchNames = (branchNames.zip(branchBuilds) + safeMergeBranchNames.zip(safeMergeBuilds))
+                .filter { (_, fetchedBuilds) -> fetchedBuilds == null }
+                .map { (branchName, _) -> branchName }
+                .toSet()
 
             FetchedBranchBuildsResult(
                 builds = builds.distinctBy { fetchedBuild -> fetchedBuild.build.buildId },
                 isFailed = !reachedTeamCity,
+                failedBranchNames = failedBranchNames,
             )
         }
     }
@@ -501,15 +529,19 @@ internal class TeamCityBuildStatusService(private val project: Project, private 
     }
 
     /**
-     * The local branches whose aggregate runs the tool window fetches: the [FETCHED_RECENT_BRANCH_COUNT]
-     * most recently checked out branches of the monorepo, the newest checkout first.
+     * The checked out branch and the branches with a pull request whose builds the next round
+     * fetches, once the pull requests that are being resolved right now are known; internal so tests
+     * can restore it after replacing [associatedBranchNames].
      */
-    internal suspend fun monorepoLocalBranchNames(): List<String> {
-        val repository = project.kotlinMonorepoRepository() ?: return emptyList()
+    internal suspend fun currentAndPullRequestBranchNames(): List<String> {
+        val pullRequestService = GitHubPullRequestService.getInstance(project)
+        withTimeoutOrNull(pullRequestsTimeout) { pullRequestService.awaitRefresh() }
 
-        return with(project) {
-            Git.recentlyCheckedOutBranchNames(repository, FETCHED_RECENT_BRANCH_COUNT)
-        }
+        return branchNamesToFetchBuildsFor(
+            currentBranchName = project.currentBranchName(),
+            pullRequestsByBranch = pullRequestService.pullRequests(),
+            alreadyFetchedBranchNames = alreadyFetchedBranchNames,
+        )
     }
 
     /**
@@ -629,6 +661,30 @@ internal fun mergeFetchedBranchBuilds(
 
     return fetchedBuilds.filterNot { fetchedBuild -> fetchedBuild.build.branchName in fetchedBranchNameSet } +
         buildsOfFetchedBranches
+}
+
+/**
+ * The checked out branch, whether it has a pull request or not, the branches of open pull requests,
+ * and those of merged ones that are not in [alreadyFetchedBranchNames]: hardly any build is started
+ * after the merge, and there can be many merged branches. `master` is never listed, so its builds
+ * are not needed.
+ */
+internal fun branchNamesToFetchBuildsFor(
+    currentBranchName: String?,
+    pullRequestsByBranch: Map<String, BranchPullRequest>,
+    alreadyFetchedBranchNames: Set<String>,
+): List<String> {
+    val pullRequestBranchNames = pullRequestsByBranch
+        .filter { (branchName, pullRequest) ->
+            pullRequest is BranchPullRequest.Open || branchName !in alreadyFetchedBranchNames
+        }
+        .keys
+
+    return buildSet {
+        currentBranchName?.let(::add)
+        addAll(pullRequestBranchNames)
+        remove(MASTER_BRANCH_NAME)
+    }.toList()
 }
 
 /**

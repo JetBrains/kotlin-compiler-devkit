@@ -32,9 +32,10 @@ follows it until it finishes. It is the same run a GitHub `/dry-run` comment or 
   remove. Branches whose last commit is newer than the end of the pull request, or where that is unknown, are marked and
   not selected. `master` and the checked out branch are never offered, and remote branches are kept. The Git plugin's
   notification about each removed branch offers to restore it.
-- Besides the runs launched from the IDE, the newest aggregate TeamCity builds of the 10 most recently checked out
-  branches are shown; they are fetched on every refresh and kept in memory only. Builds of other branches are
-  fetched on demand and then stay listed like the automatically fetched ones.
+- Besides the runs launched from the IDE, the newest aggregate TeamCity builds of the checked out branch and of every
+  branch with an open or merged pull request are shown. The pull requests are resolved first, then the builds are
+  fetched and kept in memory only. Builds of other branches without a pull request are fetched on demand
+  ("Refresh Branch") and then stay listed like the automatically fetched ones.
 - Safe merges show up under their branch as well, marked by their own safe-merge icons instead of the status
   marks; dry runs use a dashed variant and add a grayed "dry run" suffix. If a safe merge's rebase fails before
   a gate is launched, the coordinator build itself is shown with its failure.
@@ -59,7 +60,7 @@ follows it until it finishes. It is the same run a GitHub `/dry-run` comment or 
   local branch tracking it), "Show in Git Log", which filters the main tab of the Git log by the branch
   (a branch that does not exist locally is shown as last fetched, or fetched first if it never was),
   and "Refresh Branch", which fetches its aggregate builds and safe merges on
-  demand; branches outside the recently checked out ones are fetched only that way. Branches with unfinished
+  demand; branches without a pull request, except the checked out one, are fetched only that way. Branches with unfinished
   launched safe merges keep being refreshed automatically.
 - A branch with an open or merged pull request in `JetBrains/kotlin` shows the GitHub logo to the right of its name and
   the pull request's title, grayed, at the end of the row; its context menu
@@ -103,7 +104,7 @@ GitHub code lives in `src/org/jetbrains/kotlin/test/helper/github`.
 | `RemoteRunToolWindowFactory.kt` | Tool window UI: tree, search field, renderer, toolbar and context menu actions |
 | `TeamCityTestLaunchService.kt` | Launch and stop flow: checks, dialogs, progress, CLI calls |
 | `TeamCityCli.kt` | Command lines and output parsing for the `teamcity` CLI |
-| `GitCommandFacade.kt` | Picks the TeamCity remote, computes the branch push state, reads the recently checked out branches, fetches and checks out remote-only branches |
+| `GitCommandFacade.kt` | Picks the TeamCity remote, computes the branch push state, fetches and checks out remote-only branches |
 | `RememberedTeamCityBuild.kt` | Persists launched builds per project |
 | `TeamCityBuildStatusService.kt` | Polls build statuses and failed tests; fetches branch builds and safe merges per round and on demand |
 | `TeamCityBranchBuilds.kt` | Fetches the aggregate builds and safe merges of the requested branches, and the build queue |
@@ -204,14 +205,18 @@ bot's `/cancel-coordinator` command cancels the merge coordinator running for th
 ### Following a build
 
 - Launched builds (the 50 newest) are stored in the workspace file (`KotlinDevKitTeamCityBuilds`).
-- Every refresh round also fetches the newest 5 aggregate builds of the 10 most recently checked out branches
-  (current branch included; read from the HEAD reflog) and branches with unfinished remembered safe merges via guest REST
+- Every refresh round first waits for the pull requests that are being resolved, for at most 30 seconds; after that it
+  goes on with the ones resolved so far. Then it fetches the newest 5 aggregate builds of the checked out branch, of the
+  branches with an open pull request and of branches with unfinished remembered safe merges via guest REST
   (`buildType:Kotlin_KotlinDev_Aggregate`, `branch:<name>`; `master` queries the default branch; running and
   canceled chains are included) plus the
   aggregate build queue, since queued builds are not served by the builds endpoint. Fetched builds live in
   memory only and merge with the remembered launches (same build id ⇒ the remembered launch wins);
   "Remove from List" therefore applies to remembered launches only.
-- Branches outside the recent ones are fetched on demand from the context menu and when a safe merge is launched.
+- The builds of merged pull requests are fetched once and again on **Refresh** or after launching or stopping a build,
+  not by every round, since there can be many and their builds hardly change. At most 20 of the requests for the builds
+  of branches run at the same time.
+- Other branches without a pull request are fetched on demand from the context menu and when a safe merge is launched.
   Every round replaces the builds of the branches it fetches and keeps on-demand builds of the others; branches
   with unfinished remembered safe merges keep being fetched until their coordinator or gate finishes.
 - Safe merges are fetched like the aggregates: every round also requests the newest 5 Safe-Merge Coordinator builds

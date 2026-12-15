@@ -10,8 +10,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import org.jetbrains.kotlin.test.helper.github.*
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -409,6 +412,77 @@ class TeamCityBuildStatusServiceTest : BasePlatformTestCase() {
         assertEquals(runningStatus("1111003000"), service.status("1111003000"))
     }
 
+    fun testRoundsFetchMergedPullRequestsOnceAndAfterARefreshAgain() = runBlocking {
+        val service = TeamCityBuildStatusService.getInstance(project)
+        val pullRequestService = GitHubPullRequestService.getInstance(project)
+        val pullRequestsResolved = CompletableDeferred<Unit>()
+        pullRequestService.minimumRefreshInterval = Duration.ZERO
+        pullRequestService.findOwnPullRequestBranches = { OwnPullRequestBranchesResult.Found(emptySet()) }
+        pullRequestService.findCodeOwnersReview = { CodeOwnersReviewResult.Failed("No review in this test") }
+        pullRequestService.findBranchPullRequest = { branchName ->
+            pullRequestsResolved.await()
+            when (branchName) {
+                "open" -> BranchPullRequestResult.Open(openPullRequest.pullRequest)
+                "merged", "unreachable" -> BranchPullRequestResult.Merged(mergedPullRequest.pullRequest)
+                else -> BranchPullRequestResult.NotFound
+            }
+        }
+        val fetches = Channel<Set<String>>(Channel.UNLIMITED)
+        service.fetchStatuses = { emptyMap() }
+        service.fetchBranchBuilds = { branchNames ->
+            fetches.send(branchNames.toSet())
+            FetchedBranchBuildsResult(emptyList(), isFailed = false, failedBranchNames = setOf("unreachable"))
+        }
+
+        pullRequestService.requestRefresh(listOf("open", "merged", "unreachable", "none"))
+        service.setPollingActive(true)
+        assertNoFurtherFetches(fetches)
+
+        pullRequestsResolved.complete(Unit)
+        assertEquals(setOf("open", "merged", "unreachable"), withTimeout(5.seconds) { fetches.receive() })
+        withTimeout(5.seconds) { while (service.fetchState == TeamCityFetchState.IN_PROGRESS) delay(10.milliseconds) }
+
+        /* Restarting the loop runs its next round right away; only incomplete merged branches are fetched again. */
+        service.setPollingActive(false)
+        service.setPollingActive(true)
+        assertEquals(setOf("open", "unreachable"), withTimeout(5.seconds) { fetches.receive() })
+        withTimeout(5.seconds) { while (service.fetchState == TeamCityFetchState.IN_PROGRESS) delay(10.milliseconds) }
+
+        service.requestRefresh()
+        assertEquals(setOf("open", "merged", "unreachable"), withTimeout(5.seconds) { fetches.receive() })
+    }
+
+    fun testBuildsAreFetchedForOpenAndNotYetFetchedMergedPullRequestsButNeverForMaster() {
+        val pullRequestsByBranch = mapOf(
+            "open" to openPullRequest,
+            "open-fetched" to openPullRequest,
+            "merged" to mergedPullRequest,
+            "merged-fetched" to mergedPullRequest,
+            MASTER_BRANCH_NAME to openPullRequest,
+        )
+
+        assertEquals(
+            listOf("open", "open-fetched", "merged"),
+            branchNamesToFetchBuildsFor(
+                currentBranchName = MASTER_BRANCH_NAME,
+                pullRequestsByBranch,
+                alreadyFetchedBranchNames = setOf("open-fetched", "merged-fetched"),
+            ),
+        )
+    }
+
+    fun testBuildsAreAlwaysFetchedForTheCheckedOutBranch() {
+        val pullRequestsByBranch = mapOf("open" to openPullRequest, "merged" to mergedPullRequest)
+        val alreadyFetchedBranchNames = setOf("plain", "open", "merged")
+        fun branchNames(currentBranchName: String?) =
+            branchNamesToFetchBuildsFor(currentBranchName, pullRequestsByBranch, alreadyFetchedBranchNames)
+
+        assertEquals(listOf("plain", "open"), branchNames("plain"))
+        assertEquals(listOf("open"), branchNames("open"))
+        assertEquals(listOf("merged", "open"), branchNames("merged"))
+        assertEquals(listOf("open"), branchNames(null))
+    }
+
     fun testFailedBranchFetchKeepsBuildsAndSignalsFailure() = runBlocking {
         val service = TeamCityBuildStatusService.getInstance(project)
         service.associatedBranchNames = { listOf("master") }
@@ -420,7 +494,7 @@ class TeamCityBuildStatusServiceTest : BasePlatformTestCase() {
         service.fetchBranchBuilds = { FetchedBranchBuildsResult(listOf(fetchedBuild), isFailed = false) }
 
         service.requestRefresh()
-        withTimeout(5.seconds) { while (service.fetchedBranchBuilds().isEmpty()) delay(10.milliseconds) }
+        awaitFetchedBuild(service, "1111003000")
 
         service.fetchBranchBuilds = { FetchedBranchBuildsResult(emptyList(), isFailed = true) }
         service.requestRefresh()
@@ -515,22 +589,16 @@ class TeamCityBuildStatusServiceTest : BasePlatformTestCase() {
         service.fetchBuildStatus = { build -> runningStatus(build.buildId) }
 
         service.requestRefresh()
-        withTimeout(5.seconds) {
-            while (service.fetchedBranchBuilds().none { build -> build.buildId == "1111003000" }) delay(10.milliseconds)
-        }
+        awaitFetchedBuild(service, "1111003000")
 
         service.requestBranchRefresh("feature")
         assertEquals(TeamCityFetchState.IN_PROGRESS, withTimeout(5.seconds) { branchFetchStates.receive() })
-        withTimeout(5.seconds) {
-            while (service.fetchedBranchBuilds().none { build -> build.buildId == "1111004000" }) delay(10.milliseconds)
-        }
+        awaitFetchedBuild(service, "1111004000")
 
         /* The next round replaces the builds of the branches it fetches and keeps the on-demand ones. */
         service.fetchBranchBuilds = { FetchedBranchBuildsResult(listOf(newerMasterBuild), isFailed = false) }
         service.requestRefresh()
-        withTimeout(5.seconds) {
-            while (service.fetchedBranchBuilds().none { build -> build.buildId == "1111005000" }) delay(10.milliseconds)
-        }
+        awaitFetchedBuild(service, "1111005000")
 
         assertEquals(listOf(featureBuild.build, newerMasterBuild.build), service.fetchedBranchBuilds())
         assertEquals(runningStatus("1111004000"), service.status("1111004000"))
@@ -545,7 +613,7 @@ class TeamCityBuildStatusServiceTest : BasePlatformTestCase() {
         service.fetchBranchBuilds = { FetchedBranchBuildsResult(listOf(featureBuild), isFailed = false) }
 
         service.requestBranchRefresh("feature")
-        withTimeout(5.seconds) { while (service.fetchedBranchBuilds().isEmpty()) delay(10.milliseconds) }
+        awaitFetchedBuild(service, "1111004000")
 
         service.fetchBranchBuilds = { FetchedBranchBuildsResult(emptyList(), isFailed = true) }
         service.requestBranchRefresh("feature")
@@ -572,9 +640,7 @@ class TeamCityBuildStatusServiceTest : BasePlatformTestCase() {
         }
 
         service.requestBranchRefresh("feature")
-        withTimeout(5.seconds) {
-            while (service.fetchedBranchBuilds().none { build -> build.buildId == "1111004000" }) delay(10.milliseconds)
-        }
+        awaitFetchedBuild(service, "1111004000")
         assertEquals(runningStatus("1111004000"), service.status("1111004000"))
 
         /* Nothing but the rounds update the on-demand branch, so its unfinished builds keep being polled. */
@@ -607,9 +673,7 @@ class TeamCityBuildStatusServiceTest : BasePlatformTestCase() {
         service.fetchBranchBuilds = { FetchedBranchBuildsResult(listOf(safeMergeRow), isFailed = false) }
 
         service.requestRefresh()
-        withTimeout(5.seconds) {
-            while (service.fetchedBranchBuilds().none { build -> build.buildId == "1111003000" }) delay(10.milliseconds)
-        }
+        awaitFetchedBuild(service, "1111003000")
         assertEquals(runningStatus("1111003000"), service.status("1111003000"))
 
         /* The safe-merge flags ride through to the shown rows. */
@@ -663,9 +727,7 @@ class TeamCityBuildStatusServiceTest : BasePlatformTestCase() {
 
         /* The on-demand branch refresh produces the branch's safe merges like a round does. */
         service.requestBranchRefresh("feature")
-        withTimeout(5.seconds) {
-            while (service.fetchedBranchBuilds().none { build -> build.buildId == "1111004000" }) delay(10.milliseconds)
-        }
+        awaitFetchedBuild(service, "1111004000")
         assertEquals(runningStatus("1111004000"), service.status("1111004000"))
 
         /* Rounds of other branches keep the on-demand safe merges, like any fetched build. */
@@ -703,9 +765,7 @@ class TeamCityBuildStatusServiceTest : BasePlatformTestCase() {
         service.fetchBranchBuilds = { FetchedBranchBuildsResult(listOf(safeMergeRow), isFailed = false) }
 
         service.requestRefresh()
-        withTimeout(5.seconds) {
-            while (service.fetchedBranchBuilds().none { build -> build.buildId == "1111003000" }) delay(10.milliseconds)
-        }
+        awaitFetchedBuild(service, "1111003000")
         assertEquals(runningStatus("1111003000"), service.status("1111003000"))
 
         /* A gate whose status fetch failed keeps the row with its last known status, and a first-seen
@@ -748,12 +808,37 @@ class TeamCityBuildStatusServiceTest : BasePlatformTestCase() {
                 service.fetchFailedTests = service::fetchFailedTestsFromTeamCity
                 service.fetchBuildStatus = service::fetchBuildStatusFromTeamCity
                 service.fetchBranchBuilds = service::fetchBranchBuildsFromTeamCity
-                service.associatedBranchNames = service::monorepoLocalBranchNames
+                service.associatedBranchNames = service::currentAndPullRequestBranchNames
                 service.clearFetchedBranchBuilds()
                 service.updateStatuses(emptyMap())
             }
+            project.getServiceIfCreated(GitHubPullRequestService::class.java)?.let { service ->
+                /* A refresh without branches drops the cached pull requests. */
+                service.findOwnPullRequestBranches = { OwnPullRequestBranchesResult.Found(emptySet()) }
+                service.minimumRefreshInterval = Duration.ZERO
+                service.requestRefresh(emptyList())
+                runBlocking { withTimeout(5.seconds) { service.awaitRefresh() } }
+                service.findBranchPullRequest = ::findKotlinBranchPullRequest
+                service.findCodeOwnersReview = ::findKotlinCodeOwnersReview
+                service.findOwnPullRequestBranches = ::findOwnKotlinPullRequestBranches
+                service.minimumRefreshInterval = 1.minutes
+            }
         } finally {
             super.tearDown()
+        }
+    }
+
+    /**
+     * A listed build alone does not mean that its status is stored already, so this also waits for
+     * the end of the fetch.
+     */
+    private suspend fun awaitFetchedBuild(service: TeamCityBuildStatusService, buildId: String) {
+        withTimeout(5.seconds) {
+            while (service.fetchedBranchBuilds().none { build -> build.buildId == buildId } ||
+                service.fetchState == TeamCityFetchState.IN_PROGRESS
+            ) {
+                delay(10.milliseconds)
+            }
         }
     }
 
@@ -779,6 +864,15 @@ class TeamCityBuildStatusServiceTest : BasePlatformTestCase() {
         return publishedEvents
     }
 }
+
+private val openPullRequest = BranchPullRequest.Open(
+    OpenKotlinPullRequest("https://github.com/JetBrains/kotlin/pull/42", "0".repeat(40), number = 42, title = "Open"),
+    codeOwnersReview = null,
+)
+
+private val mergedPullRequest = BranchPullRequest.Merged(
+    MergedKotlinPullRequest("https://github.com/JetBrains/kotlin/pull/41", number = 41, baseBranchName = "master", title = "Merged")
+)
 
 private fun rememberedBuild(buildId: String, launchTimestamp: Long = 0L) =
     RememberedTeamCityBuild(

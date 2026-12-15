@@ -129,6 +129,13 @@ internal class GitHubPullRequestService(private val project: Project, private va
         refreshJob = scope.launch { refreshOnce(branchNames.distinct()) }
     }
 
+    /**
+     * Waits until the refresh that is running, if any, has resolved every branch.
+     */
+    suspend fun awaitRefresh() {
+        synchronized(this) { refreshJob }?.join()
+    }
+
     private suspend fun refreshOnce(branchNames: List<String>) {
         val branchLookups = Semaphore(MAX_PARALLEL_BRANCH_LOOKUPS)
 
