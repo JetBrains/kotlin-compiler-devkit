@@ -8,6 +8,7 @@ import com.intellij.util.messages.Topic
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
@@ -188,6 +189,8 @@ internal class GitHubPullRequestService(private val project: Project, private va
 
             is BranchPullRequestResult.Merged -> BranchPullRequest.Merged(result.pullRequest)
 
+            /* The branch moved on from a pull request closed without merging, so it shows none. */
+            is BranchPullRequestResult.Closed,
             BranchPullRequestResult.NotFound,
             BranchPullRequestResult.Ambiguous,
             -> null
@@ -216,6 +219,47 @@ internal class GitHubPullRequestService(private val project: Project, private va
 
         if (!changed || project.isDisposed) return
         project.messageBus.syncPublisher(PULL_REQUESTS_CHANGED_TOPIC).pullRequestsChanged()
+    }
+
+    /**
+     * Finds those of [branchNames] whose pull request is merged or closed and that have no open one.
+     * Branches are removed based on the result, so it never comes from the cache: every branch is
+     * looked up right now, and a branch whose lookup fails is only counted.
+     */
+    suspend fun findFinishedPullRequestBranches(branchNames: Collection<String>): FinishedPullRequestBranches {
+        val branchLookups = Semaphore(MAX_PARALLEL_BRANCH_LOOKUPS)
+        val results = coroutineScope {
+            branchNames.distinct().map { branchName ->
+                async { branchLookups.withPermit { branchName to findBranchPullRequest(branchName) } }
+            }.awaitAll()
+        }
+
+        return FinishedPullRequestBranches(
+            branches = results.mapNotNull { (branchName, result) -> finishedPullRequestBranch(branchName, result) },
+            uncheckedBranchCount = results.count { (_, result) ->
+                result is BranchPullRequestResult.Failed || result is BranchPullRequestResult.InvalidResponse
+            },
+        )
+    }
+
+    private fun finishedPullRequestBranch(
+        branchName: String,
+        result: BranchPullRequestResult,
+    ): FinishedPullRequestBranch? = when (result) {
+        is BranchPullRequestResult.Merged -> with(result.pullRequest) {
+            FinishedPullRequestBranch(branchName, number, title, isMerged = true, closedAt)
+        }
+
+        is BranchPullRequestResult.Closed -> with(result.pullRequest) {
+            FinishedPullRequestBranch(branchName, number, title, isMerged = false, closedAt)
+        }
+
+        is BranchPullRequestResult.Open,
+        BranchPullRequestResult.NotFound,
+        BranchPullRequestResult.Ambiguous,
+        BranchPullRequestResult.InvalidResponse,
+        is BranchPullRequestResult.Failed,
+        -> null
     }
 
     /**

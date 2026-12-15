@@ -25,6 +25,11 @@ follows it until it finishes. It is the same run a GitHub `/dry-run` comment or 
 - Branches start collapsed. Use **Expand All Branches** or **Collapse All Branches** in the toolbar to change the
   currently displayed branch rows; these controls do not expand or collapse build and failed-test rows. Individual
   branch expansion choices are retained across refreshes and filtering for the tool window session.
+- **Remove Branches of Merged or Closed Pull Requests** in the toolbar looks up the pull requests of all local branches
+  and lists the branches that have no open pull request and whose latest one is merged or closed, to choose which to
+  remove. Branches whose last commit is newer than the end of the pull request, or where that is unknown, are marked and
+  not selected. `master` and the checked out branch are never offered, and remote branches are kept. The Git plugin's
+  notification about each removed branch offers to restore it.
 - Besides the runs launched from the IDE, the newest aggregate TeamCity builds of the 10 most recently checked out
   branches are shown; they are fetched on every refresh and kept in memory only. Builds of other branches are
   fetched on demand and then stay listed like the automatically fetched ones.

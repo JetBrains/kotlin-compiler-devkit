@@ -16,8 +16,8 @@ internal interface GitHubPullRequestSource {
     /**
      * Resolves the pull request the Remote Run tree shows for [branchName]: its open
      * `JetBrains/kotlin` pull request, as strictly as [findOpenPullRequest] does, or else its latest
-     * pull request if that one is merged. Sources that cannot tell merged pull requests only
-     * resolve the open one.
+     * pull request, which is merged or closed. Sources that cannot tell finished pull requests
+     * only resolve the open one.
      */
     suspend fun findBranchPullRequest(branchName: String): BranchPullRequestResult =
         findOpenPullRequest(branchName).toBranchPullRequestResult()

@@ -432,6 +432,7 @@ private class RemoteRunToolWindowPanel(
             RefreshStatusesAction(),
             ExpandAllBranchesAction(),
             CollapseAllBranchesAction(),
+            RemoveFinishedBranchesAction(),
         )
 
         val actionToolbar = ActionManager.getInstance().createActionToolbar("RemoteRunToolbar", actionGroup, true)
@@ -456,6 +457,30 @@ private class RemoteRunToolWindowPanel(
     ), DumbAware {
         override fun actionPerformed(e: AnActionEvent) {
             branchExpansionState.collapseBranches(branchTreePaths())
+        }
+    }
+
+    /* Toolbar action: removes the local branches whose pull request is merged or closed, after a review. */
+    private inner class RemoveFinishedBranchesAction : AnAction(
+        MyBundle.message("teamcity.toolwindow.remove.branches.text"),
+        MyBundle.message("teamcity.toolwindow.remove.branches.description"),
+        AllIcons.Actions.GC,
+    ), DumbAware {
+        private var job: Job? = null
+
+        override fun getActionUpdateThread() = ActionUpdateThread.EDT
+
+        override fun update(e: AnActionEvent) {
+            e.presentation.isEnabled = job?.isActive != true
+        }
+
+        override fun actionPerformed(e: AnActionEvent) {
+            val repository = project.kotlinMonorepoRepository() ?: return
+            val modalityState = ModalityState.current()
+
+            job = navigationScope.launch(modalityState.asContextElement()) {
+                removeFinishedPullRequestBranches(project, repository)
+            }
         }
     }
 

@@ -1,6 +1,7 @@
 package org.jetbrains.kotlin.test.helper.github
 
 import kotlinx.coroutines.runBlocking
+import java.time.Instant
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -15,7 +16,7 @@ class GitHubPullRequestListingTest {
     fun readsThePullRequestsOfTheListing() {
         val listing = listing(
             pullRequest(10007, state = "closed", mergedAt = "2026-11-20T11:13:21Z"),
-            pullRequest(9982, state = "closed", headRepository = null),
+            pullRequest(9982, state = "closed", closedAt = "yesterday", headRepository = null),
         )
 
         assertEquals(
@@ -26,6 +27,7 @@ class GitHubPullRequestListingTest {
                     title = "Title of #10007",
                     isOpen = false,
                     isMerged = true,
+                    closedAt = Instant.parse("2026-11-20T11:13:21Z"),
                     headRefName = BRANCH_NAME,
                     headRepository = "JetBrains/kotlin",
                     baseRefName = "master",
@@ -37,6 +39,7 @@ class GitHubPullRequestListingTest {
                     title = "Title of #9982",
                     isOpen = false,
                     isMerged = false,
+                    closedAt = null,
                     headRefName = BRANCH_NAME,
                     headRepository = null,
                     baseRefName = "master",
@@ -141,7 +144,7 @@ class GitHubPullRequestListingTest {
     }
 
     @Test
-    fun withoutAnOpenPullRequestTheLatestOneCountsIfItIsMerged() = runBlocking {
+    fun withoutAnOpenPullRequestTheLatestOneCounts() = runBlocking {
         val pullRequests = listedPullRequests(
             pullRequest(9982, state = "closed"),
             pullRequest(10007, state = "closed", mergedAt = "2026-11-20T11:13:21Z", baseRefName = "2.3.20"),
@@ -149,7 +152,13 @@ class GitHubPullRequestListingTest {
 
         assertEquals(
             BranchPullRequestResult.Merged(
-                MergedKotlinPullRequest(kotlinPullRequestUrl(10007), number = 10007, baseBranchName = "2.3.20", title = "Title of #10007")
+                MergedKotlinPullRequest(
+                    url = kotlinPullRequestUrl(10007),
+                    number = 10007,
+                    baseBranchName = "2.3.20",
+                    title = "Title of #10007",
+                    closedAt = Instant.parse("2026-11-20T11:13:21Z"),
+                )
             ),
             branchPullRequestResult(pullRequests, BRANCH_NAME, ::noRead),
         )
@@ -159,10 +168,19 @@ class GitHubPullRequestListingTest {
     fun aLaterPullRequestClosedWithoutMergingMeansTheBranchMovedOn() = runBlocking {
         val pullRequests = listedPullRequests(
             pullRequest(9982, state = "closed", mergedAt = "2026-11-19T15:49:00Z"),
-            pullRequest(10007, state = "closed"),
+            pullRequest(10007, state = "closed", closedAt = "2026-11-21T08:00:00Z"),
         )
 
-        assertEquals(BranchPullRequestResult.NotFound, branchPullRequestResult(pullRequests, BRANCH_NAME, ::noRead))
+        assertEquals(
+            BranchPullRequestResult.Closed(
+                ClosedKotlinPullRequest(
+                    number = 10007,
+                    title = "Title of #10007",
+                    closedAt = Instant.parse("2026-11-21T08:00:00Z"),
+                )
+            ),
+            branchPullRequestResult(pullRequests, BRANCH_NAME, ::noRead),
+        )
     }
 
     @Test
@@ -178,7 +196,13 @@ class GitHubPullRequestListingTest {
 
         assertEquals(
             BranchPullRequestResult.Merged(
-                MergedKotlinPullRequest(kotlinPullRequestUrl(9982), number = 9982, baseBranchName = "master", title = "Title of #9982")
+                MergedKotlinPullRequest(
+                    url = kotlinPullRequestUrl(9982),
+                    number = 9982,
+                    baseBranchName = "master",
+                    title = "Title of #9982",
+                    closedAt = Instant.parse(mergedAt),
+                )
             ),
             branchPullRequestResult(pullRequests, BRANCH_NAME, ::noRead),
         )
@@ -244,6 +268,7 @@ class GitHubPullRequestListingTest {
         number: Long,
         state: String = "open",
         mergedAt: String? = null,
+        closedAt: String? = mergedAt,
         url: String = kotlinPullRequestUrl(number),
         headRefName: String = BRANCH_NAME,
         headRepository: String? = "JetBrains/kotlin",
@@ -256,6 +281,7 @@ class GitHubPullRequestListingTest {
           "html_url": "$url",
           "title": "Title of #$number",
           "merged_at": ${mergedAt?.let { "\"$it\"" } ?: "null"},
+          "closed_at": ${closedAt?.let { "\"$it\"" } ?: "null"},
           "head": {"ref": "$headRefName", "sha": "$HEAD_SHA", "repo": ${repository(headRepository)}},
           "base": {"ref": ${baseRefName?.let { "\"$it\"" } ?: "null"}, "repo": ${repository(baseRepository)}}
         }

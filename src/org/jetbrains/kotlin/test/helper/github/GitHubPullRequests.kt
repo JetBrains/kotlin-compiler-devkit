@@ -1,6 +1,7 @@
 package org.jetbrains.kotlin.test.helper.github
 
 import java.net.URLEncoder
+import java.time.Instant
 
 internal const val GITHUB_URL: String = "github.com"
 internal const val GITHUB_KOTLIN_REPOSITORY_OWNER: String = "JetBrains"
@@ -44,22 +45,32 @@ internal sealed interface OpenKotlinPullRequestResult {
  * A merged pull request of a branch.
  *
  * @property baseBranchName the branch the pull request was merged into.
+ * @property closedAt when the pull request was merged, or null when that is unknown.
  */
 internal data class MergedKotlinPullRequest(
     val url: String,
     val number: Long,
     val baseBranchName: String,
     val title: String,
+    val closedAt: Instant? = null,
 )
 
 /**
- * The pull request a branch is shown with: its open pull request or, when it has none, its latest
- * pull request if that one is merged. As for [OpenKotlinPullRequestResult], ambiguous, unreadable
- * or failed lookups must never be treated as a pull request.
+ * A pull request of a branch that was closed without merging it.
+ *
+ * @property closedAt when the pull request was closed, or null when that is unknown.
+ */
+internal data class ClosedKotlinPullRequest(val number: Long, val title: String, val closedAt: Instant?)
+
+/**
+ * The pull request that decides about a branch: its open pull request or, when it has none, its
+ * latest one, which is either merged or closed. As for [OpenKotlinPullRequestResult], ambiguous,
+ * unreadable or failed lookups must never be treated as a pull request.
  */
 internal sealed interface BranchPullRequestResult {
     data class Open(val pullRequest: OpenKotlinPullRequest) : BranchPullRequestResult
     data class Merged(val pullRequest: MergedKotlinPullRequest) : BranchPullRequestResult
+    data class Closed(val pullRequest: ClosedKotlinPullRequest) : BranchPullRequestResult
     data object NotFound : BranchPullRequestResult
     data object Ambiguous : BranchPullRequestResult
     data object InvalidResponse : BranchPullRequestResult
@@ -119,6 +130,27 @@ internal sealed interface BranchPullRequest {
         override val title: String get() = pullRequest.title
     }
 }
+
+/**
+ * A branch without an open pull request whose latest one is merged or closed.
+ *
+ * @property closedAt when the pull request was merged or closed, or null when that is unknown.
+ */
+internal data class FinishedPullRequestBranch(
+    val branchName: String,
+    val pullRequestNumber: Long,
+    val pullRequestTitle: String,
+    val isMerged: Boolean,
+    val closedAt: Instant?,
+)
+
+/**
+ * @property uncheckedBranchCount how many of the requested branches could not be looked up.
+ */
+internal data class FinishedPullRequestBranches(
+    val branches: List<FinishedPullRequestBranch>,
+    val uncheckedBranchCount: Int,
+)
 
 /**
  * The outcome of opening a branch's pull request in the GitHub plugin's "Pull requests" tool window.

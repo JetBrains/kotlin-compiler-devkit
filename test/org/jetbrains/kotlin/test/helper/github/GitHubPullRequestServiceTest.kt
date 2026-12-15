@@ -6,6 +6,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
+import java.time.Instant
 import kotlin.time.Duration
 
 /**
@@ -58,6 +60,89 @@ class GitHubPullRequestServiceTest : BasePlatformTestCase() {
             )
         )
     )
+
+    fun testFindsTheBranchesOfMergedAndClosedPullRequestsAndCountsFailedLookups() {
+        val service = service()
+        val closedAt = Instant.parse("2026-11-20T11:13:21Z")
+        service.findBranchPullRequest = { branchName ->
+            when (branchName) {
+                "merged" -> BranchPullRequestResult.Merged(mergedPullRequest.copy(closedAt = closedAt))
+                "closed" -> BranchPullRequestResult.Closed(ClosedKotlinPullRequest(43, "Abandoned", closedAt = null))
+                "open" -> BranchPullRequestResult.Open(openPullRequest(44))
+                "ambiguous" -> BranchPullRequestResult.Ambiguous
+                "offline" -> BranchPullRequestResult.Failed("offline")
+                "invalid" -> BranchPullRequestResult.InvalidResponse
+                else -> BranchPullRequestResult.NotFound
+            }
+        }
+
+        val result = runBlocking {
+            service.findFinishedPullRequestBranches(
+                listOf("merged", "closed", "open", "ambiguous", "offline", "invalid", "none")
+            )
+        }
+
+        assertEquals(
+            FinishedPullRequestBranches(
+                branches = listOf(
+                    FinishedPullRequestBranch("merged", 42, "Fix the resolver", isMerged = true, closedAt),
+                    FinishedPullRequestBranch("closed", 43, "Abandoned", isMerged = false, closedAt = null),
+                ),
+                uncheckedBranchCount = 2,
+            ),
+            result,
+        )
+    }
+
+    fun testABranchWithAnOpenPullRequestIsNeverFinishedWhateverItsOtherPullRequests() {
+        fun listed(number: Long, isOpen: Boolean, isMerged: Boolean = false) = ListedPullRequest(
+            number = number,
+            url = kotlinPullRequestUrl(number),
+            title = "Title of #$number",
+            isOpen = isOpen,
+            isMerged = isMerged,
+            closedAt = if (isOpen) null else Instant.parse("2026-11-20T11:13:21Z"),
+            headRefName = "feature",
+            headRepository = GITHUB_KOTLIN_REPOSITORY,
+            baseRefName = "master",
+            baseRepository = GITHUB_KOTLIN_REPOSITORY,
+        )
+
+        val service = service()
+        val listings = listOf(
+            listOf(listed(43, isOpen = true), listed(42, isOpen = false)),
+            listOf(listed(43, isOpen = false), listed(42, isOpen = true)),
+            listOf(listed(43, isOpen = false, isMerged = true), listed(42, isOpen = true)),
+            listOf(listed(44, isOpen = false), listed(43, isOpen = true), listed(42, isOpen = true)),
+        )
+        val openPullRequestResults = listOf(
+            OpenKotlinPullRequestResult.Found(openPullRequest(42)),
+            OpenKotlinPullRequestResult.NotFound,
+            OpenKotlinPullRequestResult.InvalidResponse,
+            OpenKotlinPullRequestResult.Failed("offline"),
+        )
+
+        for (listing in listings) {
+            for (openPullRequestResult in openPullRequestResults) {
+                service.findBranchPullRequest = { branchName ->
+                    branchPullRequestResult(listing, branchName) { openPullRequestResult }
+                }
+                val result = runBlocking { service.findFinishedPullRequestBranches(listOf("feature")) }
+                assertEquals(emptyList<FinishedPullRequestBranch>(), result.branches)
+            }
+        }
+    }
+
+    fun testAClosedPullRequestIsNotShown() {
+        val service = service()
+        service.findBranchPullRequest = {
+            BranchPullRequestResult.Closed(ClosedKotlinPullRequest(43, "Abandoned", closedAt = null))
+        }
+
+        service.requestRefresh(listOf("feature/kt-123456"))
+
+        assertNull(service.pullRequest("feature/kt-123456"))
+    }
 
     fun testResolvesTheOpenPullRequestOfEveryRequestedBranch() {
         val service = service()

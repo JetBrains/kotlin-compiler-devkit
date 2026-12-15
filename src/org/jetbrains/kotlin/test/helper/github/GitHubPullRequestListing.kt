@@ -5,6 +5,8 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import java.time.Instant
+import java.time.format.DateTimeParseException
 
 /**
  * A pull request as GitHub's REST listing of a repository's pull requests returns it; only used to
@@ -18,6 +20,7 @@ internal data class ListedPullRequest(
     val title: String?,
     val isOpen: Boolean,
     val isMerged: Boolean,
+    val closedAt: Instant?,
     val headRefName: String?,
     val headRepository: String?,
     val baseRefName: String?,
@@ -85,6 +88,7 @@ private fun listedPullRequestOf(pullRequest: JsonObject): ListedPullRequest? {
             else -> return null
         },
         isMerged = pullRequest.stringOrNull("merged_at") != null,
+        closedAt = pullRequest.stringOrNull("closed_at")?.let(::parseInstantOrNull),
         headRefName = head?.stringOrNull("ref"),
         headRepository = head?.repositoryName(),
         baseRefName = base?.stringOrNull("ref"),
@@ -102,7 +106,7 @@ private fun parseJsonObjectOrNull(json: String): JsonObject? =
 /**
  * Resolves a branch from the listing of the pull requests with the branch as head. Its only open
  * pull request is read by [readOpenPullRequest], so it is resolved as strictly as by
- * [GitHubPullRequestSource.findOpenPullRequest]; without one, the latest pull request counts if it is merged.
+ * [GitHubPullRequestSource.findOpenPullRequest]; without one, the latest pull request counts.
  */
 internal suspend fun branchPullRequestResult(
     pullRequests: List<ListedPullRequest>,
@@ -112,7 +116,7 @@ internal suspend fun branchPullRequestResult(
     val openPullRequests = pullRequests.filter { pullRequest -> pullRequest.isOpen }
 
     return when (openPullRequests.size) {
-        0 -> mergedPullRequestResult(pullRequests, branchName)
+        0 -> finishedPullRequestResult(pullRequests, branchName)
         1 -> readOpenPullRequest(openPullRequests.single().number).toBranchPullRequestResult()
         else -> BranchPullRequestResult.Ambiguous
     }
@@ -123,7 +127,7 @@ internal suspend fun branchPullRequestResult(
  * they are opened: when it was closed without merging, the branch moved on from any earlier merged
  * one. Only pull requests whose head and base repository are both `JetBrains/kotlin` count.
  */
-private fun mergedPullRequestResult(
+private fun finishedPullRequestResult(
     pullRequests: List<ListedPullRequest>,
     branchName: String,
 ): BranchPullRequestResult {
@@ -133,9 +137,13 @@ private fun mergedPullRequestResult(
                 pullRequest.headRepository == GITHUB_KOTLIN_REPOSITORY &&
                 pullRequest.baseRepository == GITHUB_KOTLIN_REPOSITORY
         }
-        .maxByOrNull { pullRequest -> pullRequest.number }
+        .maxByOrNull { pullRequest -> pullRequest.number } ?: return BranchPullRequestResult.NotFound
 
-    if (latest == null || !latest.isMerged) return BranchPullRequestResult.NotFound
+    if (!latest.isMerged) {
+        return BranchPullRequestResult.Closed(
+            ClosedKotlinPullRequest(latest.number, latest.title.orEmpty(), latest.closedAt)
+        )
+    }
 
     val url = latest.url?.takeIf { url -> url == kotlinPullRequestUrl(latest.number) }
         ?: return BranchPullRequestResult.InvalidResponse
@@ -143,9 +151,16 @@ private fun mergedPullRequestResult(
         ?: return BranchPullRequestResult.InvalidResponse
 
     return BranchPullRequestResult.Merged(
-        MergedKotlinPullRequest(url, latest.number, baseBranchName, latest.title.orEmpty())
+        MergedKotlinPullRequest(url, latest.number, baseBranchName, latest.title.orEmpty(), latest.closedAt)
     )
 }
+
+private fun parseInstantOrNull(text: String): Instant? =
+    try {
+        Instant.parse(text)
+    } catch (_: DateTimeParseException) {
+        null
+    }
 
 private fun JsonObject.repositoryName(): String? = (get("repo") as? JsonObject)?.stringOrNull("full_name")
 

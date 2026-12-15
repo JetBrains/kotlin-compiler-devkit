@@ -27,6 +27,7 @@ import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
+import java.time.Instant
 
 object Git {
     private val git by lazy { Git.getInstance() }
@@ -352,6 +353,27 @@ object Git {
     }
 
     /**
+     * When the last commit of every local branch of [repository] was committed. Empty when git
+     * couldn't answer.
+     */
+    context(project: Project)
+    internal suspend fun localBranchCommitTimes(repository: GitRepository): Map<String, Instant> = coroutineToIndicator {
+        val result = git.runCommand {
+            GitLineHandler(project, repository.root, GitCommand.FOR_EACH_REF).apply {
+                setSilent(true)
+                addParameters("--format=%(committerdate:unix) %(refname)", "refs/heads")
+            }
+        }
+
+        if (!result.success()) {
+            logger.warn("Failed to read the last commits of the local branches of ${repository.root}")
+            emptyMap()
+        } else {
+            parseBranchCommitTimes(result.output)
+        }
+    }
+
+    /**
      * The number of commits in [revisionRange] (e.g. "origin/main..main"), or null when git couldn't answer.
      */
     context(project: Project)
@@ -473,6 +495,20 @@ internal fun recentBranchNames(
         .distinct()
         .take(limit)
 }
+
+/**
+ * Parses lines of a commit time in epoch seconds and the full name of a local branch; other lines
+ * are skipped.
+ */
+internal fun parseBranchCommitTimes(lines: List<String>): Map<String, Instant> =
+    lines.mapNotNull { line ->
+        val epochSeconds = line.substringBefore(' ').toLongOrNull() ?: return@mapNotNull null
+        val refName = line.substringAfter(' ', missingDelimiterValue = "")
+        val branchName = refName.removePrefix("refs/heads/").takeIf { it.isNotEmpty() && it != refName }
+            ?: return@mapNotNull null
+
+        branchName to Instant.ofEpochSecond(epochSeconds)
+    }.toMap()
 
 /**
  * The destinations of reflog checkout entries, in the given order — git lists the newest entry first.
