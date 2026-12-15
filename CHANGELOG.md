@@ -12,7 +12,8 @@
   not exist locally, marked "(remote)". "Checkout Branch" and the launch actions fetch such a branch first.
 - Resolve the pull requests in the "Remote Run" tool window in parallel and show each one as soon as it is known.
 - Show the title of a branch's open or merged pull request in the "Remote Run" tool window.
-- List branches with an open or merged pull request above the others in the "Remote Run" tool window.
+- Order the branches in the "Remote Run" tool window by the status of their pull request, the ones you can act on first:
+  approved, changes requested, missing reviewers, waiting for review, merged, and branches without a pull request last.
 - Match pull request titles, too, in the search field of the "Remote Run" tool window.
 - Add "Remove Branches of Merged or Closed Pull Requests" to the toolbar of the "Remote Run" tool window. It lists the
   local branches whose pull request is merged or closed and removes the selected ones.

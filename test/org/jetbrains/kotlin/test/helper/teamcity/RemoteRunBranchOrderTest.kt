@@ -1,6 +1,9 @@
 package org.jetbrains.kotlin.test.helper.teamcity
 
 import org.jetbrains.kotlin.test.helper.github.BranchPullRequest
+import org.jetbrains.kotlin.test.helper.github.CodeOwnersApproval
+import org.jetbrains.kotlin.test.helper.github.CodeOwnersReview
+import org.jetbrains.kotlin.test.helper.github.CodeOwnersRule
 import org.jetbrains.kotlin.test.helper.github.MergedKotlinPullRequest
 import org.jetbrains.kotlin.test.helper.github.OpenKotlinPullRequest
 import kotlin.test.Test
@@ -111,7 +114,8 @@ class RemoteRunBranchOrderTest {
             ),
             pendingLaunchBranchName = null,
             remotePullRequestBranchNames = listOf("a-remote-pr"),
-            branchNamesWithPullRequest = setOf("a-remote-pr", "c-pr", "b-pr", "run-pr-old", "run-pr-new"),
+            pullRequestsByBranch = listOf("a-remote-pr", "c-pr", "b-pr", "run-pr-old", "run-pr-new")
+                .associateWith { openPullRequest(review = null) },
         )
 
         assertEquals(
@@ -121,14 +125,55 @@ class RemoteRunBranchOrderTest {
     }
 
     @Test
+    fun ordersBranchesByPullRequestStatusWithTheActionableOnesFirst() {
+        val pullRequestsByBranch = mapOf(
+            "a-merged" to mergedPullRequest(),
+            "b-unknown" to openPullRequest(review = null),
+            "c-waiting" to openPullRequest(rules(CodeOwnersApproval.APPROVED, CodeOwnersApproval.REVIEW_REQUESTED)),
+            "d-commented" to openPullRequest(rules(CodeOwnersApproval.COMMENTED)),
+            "e-no-comment" to openPullRequest(CodeOwnersReview.MissingComment),
+            "f-no-reviewer" to openPullRequest(rules(CodeOwnersApproval.APPROVED, CodeOwnersApproval.NO_REVIEWER)),
+            "g-changes" to openPullRequest(rules(CodeOwnersApproval.APPROVED, CodeOwnersApproval.CHANGES_REQUESTED)),
+            "h-approved" to openPullRequest(rules(CodeOwnersApproval.APPROVED)),
+            "i-approved-with-run" to openPullRequest(rules(CodeOwnersApproval.APPROVED)),
+            "z-current" to mergedPullRequest(),
+        )
+
+        val orderedBranches = orderRemoteRunBranchNames(
+            currentBranchName = "z-current",
+            localBranchNames = pullRequestsByBranch.keys.toList() + "0-plain",
+            builds = listOf(
+                rememberedBuild("i-approved-with-run", 10),
+                rememberedBuild("c-waiting", 20),
+                rememberedBuild("a-merged", 30),
+                rememberedBuild("0-plain", 40),
+            ),
+            pendingLaunchBranchName = null,
+            pullRequestsByBranch = pullRequestsByBranch,
+        )
+
+        assertEquals(
+            listOf(
+                "z-current",
+                "i-approved-with-run",
+                "h-approved",
+                "g-changes",
+                "f-no-reviewer",
+                "e-no-comment",
+                "c-waiting",
+                "d-commented",
+                "b-unknown",
+                "a-merged",
+                "0-plain",
+            ),
+            orderedBranches,
+        )
+    }
+
+    @Test
     fun onlyNonlocalBranchesWithAnOpenPullRequestAreRemotePullRequestBranches() {
-        val openPullRequest = BranchPullRequest.Open(
-            OpenKotlinPullRequest("https://github.com/JetBrains/kotlin/pull/42", "0".repeat(40), number = 42, title = "Open"),
-            codeOwnersReview = null,
-        )
-        val mergedPullRequest = BranchPullRequest.Merged(
-            MergedKotlinPullRequest("https://github.com/JetBrains/kotlin/pull/41", number = 41, baseBranchName = "master", title = "Merged")
-        )
+        val openPullRequest = openPullRequest(review = null)
+        val mergedPullRequest = mergedPullRequest()
 
         val branchNames = remotePullRequestBranchNames(
             ownPullRequestBranchNames = setOf("local", "open", "merged", "unresolved"),
@@ -143,6 +188,21 @@ class RemoteRunBranchOrderTest {
 
         assertEquals(listOf("open"), branchNames)
     }
+
+    private fun openPullRequest(review: CodeOwnersReview?) = BranchPullRequest.Open(
+        OpenKotlinPullRequest("https://github.com/JetBrains/kotlin/pull/42", "0".repeat(40), number = 42, title = "Open"),
+        codeOwnersReview = review,
+    )
+
+    private fun mergedPullRequest() = BranchPullRequest.Merged(
+        MergedKotlinPullRequest("https://github.com/JetBrains/kotlin/pull/41", number = 41, baseBranchName = "master", title = "Merged")
+    )
+
+    private fun rules(vararg approvals: CodeOwnersApproval) = CodeOwnersReview.Rules(
+        approvals.map { approval ->
+            CodeOwnersRule(paths = listOf("/compiler/"), ownerTeams = emptyList(), approval, reviewers = emptyList())
+        }
+    )
 
     private fun rememberedBuild(branchName: String, launchTimestamp: Long) =
         RememberedTeamCityBuild(

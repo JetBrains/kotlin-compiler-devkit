@@ -176,7 +176,7 @@ private data class TreeContent(
 /**
  * The Remote Run tool window body: all local branches and their TeamCity builds grouped by branch —
  * remembered launches plus the aggregate builds fetched for the branches — with the currently checked
- * out branch pinned first, then the branches with a pull request, then the others; see
+ * out branch pinned first, then the others by the status of their pull request; see
  * [orderRemoteRunBranchNames]. Branches of the user's own open pull requests are listed even when
  * they do not exist locally.
  *
@@ -698,7 +698,7 @@ private class RemoteRunToolWindowPanel(
             builds = content.builds,
             pendingLaunchBranchName = launchProgress?.branchName,
             remotePullRequestBranchNames = content.remotePullRequestBranchNames,
-            branchNamesWithPullRequest = content.pullRequestsByBranch.keys,
+            pullRequestsByBranch = content.pullRequestsByBranch,
         ).let { branchNames ->
             filterRemoteRunBranchNames(branchNames, content.filterText, content.pullRequestTitlesByBranch)
         }
@@ -1733,9 +1733,38 @@ private fun bestMatchingBranchName(
 }
 
 /**
- * The current branch comes first, then the branches with an open or merged pull request, then the
- * others. Both groups start with the pending launch and the branches with runs, the latest run
- * first, followed by the remaining local branches and the remote ones, each by name.
+ * The groups the branches are listed in, in this order: first the pull requests whose next step is
+ * up to their author, the closest to being merged first, then the ones waiting for somebody else,
+ * then the finished ones. The groups of open pull requests match the review icons of the rows.
+ */
+private enum class RemoteRunBranchGroup {
+    READY_TO_MERGE,
+    CHANGES_REQUESTED,
+    MISSING_REVIEWER,
+    MISSING_CODE_OWNERS_COMMENT,
+    AWAITING_REVIEW,
+    UNKNOWN_REVIEW,
+    MERGED,
+    NO_PULL_REQUEST,
+}
+
+private fun remoteRunBranchGroup(pullRequest: BranchPullRequest?): RemoteRunBranchGroup = when (pullRequest) {
+    null -> RemoteRunBranchGroup.NO_PULL_REQUEST
+    is BranchPullRequest.Merged -> RemoteRunBranchGroup.MERGED
+    is BranchPullRequest.Open -> when (pullRequest.codeOwnersReview?.let(::codeOwnersReviewIndicator)) {
+        CodeOwnersReviewIndicator.APPROVED -> RemoteRunBranchGroup.READY_TO_MERGE
+        CodeOwnersReviewIndicator.CHANGES_REQUESTED -> RemoteRunBranchGroup.CHANGES_REQUESTED
+        CodeOwnersReviewIndicator.MISSING_REVIEWER -> RemoteRunBranchGroup.MISSING_REVIEWER
+        CodeOwnersReviewIndicator.MISSING_COMMENT -> RemoteRunBranchGroup.MISSING_CODE_OWNERS_COMMENT
+        CodeOwnersReviewIndicator.AWAITING_REVIEW -> RemoteRunBranchGroup.AWAITING_REVIEW
+        null -> RemoteRunBranchGroup.UNKNOWN_REVIEW
+    }
+}
+
+/**
+ * The current branch comes first, then the others by the status of their pull request, see
+ * [RemoteRunBranchGroup]. Every group starts with the pending launch and the branches with runs,
+ * the latest run first, followed by the remaining local branches and the remote ones, each by name.
  */
 internal fun orderRemoteRunBranchNames(
     currentBranchName: String?,
@@ -1743,7 +1772,7 @@ internal fun orderRemoteRunBranchNames(
     builds: List<RememberedTeamCityBuild>,
     pendingLaunchBranchName: String?,
     remotePullRequestBranchNames: List<String> = emptyList(),
-    branchNamesWithPullRequest: Set<String> = emptySet(),
+    pullRequestsByBranch: Map<String, BranchPullRequest> = emptyMap(),
 ): List<String> {
     val latestBuildTimestampByBranch = builds.groupBy { build -> build.branchName }
         .mapValues { (_, branchBuilds) -> branchBuilds.maxOf { build -> build.launchTimestamp } }
@@ -1771,13 +1800,11 @@ internal fun orderRemoteRunBranchNames(
         addAll(otherLocalBranches)
         addAll(remotePullRequestBranchNames.sorted())
     }
-    val (withPullRequest, withoutPullRequest) =
-        otherBranches.partition { branchName -> branchName in branchNamesWithPullRequest }
 
     return buildList {
         currentBranchName?.let(::add)
-        addAll(withPullRequest)
-        addAll(withoutPullRequest)
+        /* The sort is stable, so it keeps the order within every group. */
+        addAll(otherBranches.sortedBy { branchName -> remoteRunBranchGroup(pullRequestsByBranch[branchName]) })
     }.distinct().filterNot { branchName -> branchName == MASTER_BRANCH_NAME }
 }
 
