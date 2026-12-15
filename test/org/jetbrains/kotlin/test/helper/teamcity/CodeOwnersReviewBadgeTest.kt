@@ -151,6 +151,7 @@ class CodeOwnersReviewBadgeTest {
             url = "https://github.com/JetBrains/kotlin/pull/42",
             headSha = "0123456789abcdef0123456789abcdef01234567",
             number = 42,
+            title = "Fix the resolver",
         )
         val review = review(rule(CodeOwnersApproval.APPROVED, reviewers = listOf("alice")))
 
@@ -172,6 +173,7 @@ class CodeOwnersReviewBadgeTest {
         url = "https://github.com/JetBrains/kotlin/pull/41",
         number = 41,
         baseBranchName = baseBranchName,
+        title = "Fix the resolver",
     )
 
     private fun review(vararg rules: CodeOwnersRule) = CodeOwnersReview.Rules(rules.toList())

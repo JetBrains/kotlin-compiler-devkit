@@ -25,7 +25,7 @@ class GitHubPullRequestSourceTest : BasePlatformTestCase() {
 
         assertEquals(
             OpenKotlinPullRequestResult.Found(
-                OpenKotlinPullRequest("https://github.com/JetBrains/kotlin/pull/42", headSha, number = 42)
+                OpenKotlinPullRequest("https://github.com/JetBrains/kotlin/pull/42", headSha, number = 42, title = "Remote Run")
             ),
             result,
         )

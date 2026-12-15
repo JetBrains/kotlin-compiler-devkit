@@ -18,7 +18,7 @@ class SafeMergeBotCommandsTest {
     @Test
     fun noCommandIsOfferedWithoutAnOpenPullRequest() {
         val mergedPullRequest = BranchPullRequest.Merged(
-            MergedKotlinPullRequest(url = PULL_REQUEST_URL, number = 42, baseBranchName = "master")
+            MergedKotlinPullRequest(url = PULL_REQUEST_URL, number = 42, baseBranchName = "master", title = "Fix the resolver")
         )
 
         for (command in SafeMergeBotCommand.entries) {
@@ -154,6 +154,7 @@ class SafeMergeBotCommandsTest {
             url = PULL_REQUEST_URL,
             headSha = "0123456789abcdef0123456789abcdef01234567",
             number = 42,
+            title = "Fix the resolver",
         )
     }
 }

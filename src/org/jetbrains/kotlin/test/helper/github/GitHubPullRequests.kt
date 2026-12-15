@@ -30,7 +30,7 @@ internal fun kotlinPullRequestCompareUrl(branchName: String): String {
     return "https://$GITHUB_URL/$GITHUB_KOTLIN_REPOSITORY/compare/master...$encodedBranchName"
 }
 
-internal data class OpenKotlinPullRequest(val url: String, val headSha: String, val number: Long)
+internal data class OpenKotlinPullRequest(val url: String, val headSha: String, val number: Long, val title: String)
 
 internal sealed interface OpenKotlinPullRequestResult {
     data class Found(val pullRequest: OpenKotlinPullRequest) : OpenKotlinPullRequestResult
@@ -45,7 +45,12 @@ internal sealed interface OpenKotlinPullRequestResult {
  *
  * @property baseBranchName the branch the pull request was merged into.
  */
-internal data class MergedKotlinPullRequest(val url: String, val number: Long, val baseBranchName: String)
+internal data class MergedKotlinPullRequest(
+    val url: String,
+    val number: Long,
+    val baseBranchName: String,
+    val title: String,
+)
 
 /**
  * The pull request a branch is shown with: its open pull request or, when it has none, its latest
@@ -86,6 +91,8 @@ internal sealed interface BranchPullRequest {
 
     val number: Long
 
+    val title: String
+
     /**
      * The open pull request of the branch with its code owners review, which is null until it could
      * be read once.
@@ -97,6 +104,8 @@ internal sealed interface BranchPullRequest {
         override val url: String get() = pullRequest.url
 
         override val number: Long get() = pullRequest.number
+
+        override val title: String get() = pullRequest.title
     }
 
     /**
@@ -106,6 +115,8 @@ internal sealed interface BranchPullRequest {
         override val url: String get() = pullRequest.url
 
         override val number: Long get() = pullRequest.number
+
+        override val title: String get() = pullRequest.title
     }
 }
 

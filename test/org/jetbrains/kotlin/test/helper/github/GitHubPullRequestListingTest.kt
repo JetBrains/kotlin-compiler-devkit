@@ -23,6 +23,7 @@ class GitHubPullRequestListingTest {
                 ListedPullRequest(
                     number = 10007,
                     url = "https://github.com/JetBrains/kotlin/pull/10007",
+                    title = "Title of #10007",
                     isOpen = false,
                     isMerged = true,
                     headRefName = BRANCH_NAME,
@@ -33,6 +34,7 @@ class GitHubPullRequestListingTest {
                 ListedPullRequest(
                     number = 9982,
                     url = "https://github.com/JetBrains/kotlin/pull/9982",
+                    title = "Title of #9982",
                     isOpen = false,
                     isMerged = false,
                     headRefName = BRANCH_NAME,
@@ -101,7 +103,7 @@ class GitHubPullRequestListingTest {
 
     @Test
     fun theOnlyOpenPullRequestIsResolvedByReadingIt() = runBlocking {
-        val openPullRequest = OpenKotlinPullRequest(kotlinPullRequestUrl(42), HEAD_SHA, number = 42)
+        val openPullRequest = OpenKotlinPullRequest(kotlinPullRequestUrl(42), HEAD_SHA, number = 42, title = "Title of #42")
         val readNumbers = mutableListOf<Long>()
         val pullRequests = listedPullRequests(
             pullRequest(42),
@@ -147,7 +149,7 @@ class GitHubPullRequestListingTest {
 
         assertEquals(
             BranchPullRequestResult.Merged(
-                MergedKotlinPullRequest(kotlinPullRequestUrl(10007), number = 10007, baseBranchName = "2.3.20")
+                MergedKotlinPullRequest(kotlinPullRequestUrl(10007), number = 10007, baseBranchName = "2.3.20", title = "Title of #10007")
             ),
             branchPullRequestResult(pullRequests, BRANCH_NAME, ::noRead),
         )
@@ -176,7 +178,7 @@ class GitHubPullRequestListingTest {
 
         assertEquals(
             BranchPullRequestResult.Merged(
-                MergedKotlinPullRequest(kotlinPullRequestUrl(9982), number = 9982, baseBranchName = "master")
+                MergedKotlinPullRequest(kotlinPullRequestUrl(9982), number = 9982, baseBranchName = "master", title = "Title of #9982")
             ),
             branchPullRequestResult(pullRequests, BRANCH_NAME, ::noRead),
         )
@@ -252,6 +254,7 @@ class GitHubPullRequestListingTest {
           "number": $number,
           "state": "$state",
           "html_url": "$url",
+          "title": "Title of #$number",
           "merged_at": ${mergedAt?.let { "\"$it\"" } ?: "null"},
           "head": {"ref": "$headRefName", "sha": "$HEAD_SHA", "repo": ${repository(headRepository)}},
           "base": {"ref": ${baseRefName?.let { "\"$it\"" } ?: "null"}, "repo": ${repository(baseRepository)}}

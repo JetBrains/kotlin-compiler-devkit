@@ -11,6 +11,8 @@
 - List the branches of your own open `JetBrains/kotlin` pull requests in the "Remote Run" tool window even when they do
   not exist locally, marked "(remote)". "Checkout Branch" and the launch actions fetch such a branch first.
 - Resolve the pull requests in the "Remote Run" tool window in parallel and show each one as soon as it is known.
+- Show the title of a branch's open or merged pull request in the "Remote Run" tool window.
+- Match pull request titles, too, in the search field of the "Remote Run" tool window.
 
 ## 1.0.155
 - Add the "Remote Run" tool window: launch, follow and stop aggregate TeamCity test runs for local branches, with test

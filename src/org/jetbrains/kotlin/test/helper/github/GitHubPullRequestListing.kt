@@ -15,6 +15,7 @@ import kotlinx.serialization.json.JsonPrimitive
 internal data class ListedPullRequest(
     val number: Long,
     val url: String?,
+    val title: String?,
     val isOpen: Boolean,
     val isMerged: Boolean,
     val headRefName: String?,
@@ -77,6 +78,7 @@ private fun listedPullRequestOf(pullRequest: JsonObject): ListedPullRequest? {
     return ListedPullRequest(
         number = pullRequest.longOrNull("number") ?: return null,
         url = pullRequest.stringOrNull("html_url"),
+        title = pullRequest.stringOrNull("title"),
         isOpen = when (pullRequest.stringOrNull("state")) {
             "open" -> true
             "closed" -> false
@@ -140,7 +142,9 @@ private fun mergedPullRequestResult(
     val baseBranchName = latest.baseRefName?.takeIf(String::isNotEmpty)
         ?: return BranchPullRequestResult.InvalidResponse
 
-    return BranchPullRequestResult.Merged(MergedKotlinPullRequest(url, latest.number, baseBranchName))
+    return BranchPullRequestResult.Merged(
+        MergedKotlinPullRequest(url, latest.number, baseBranchName, latest.title.orEmpty())
+    )
 }
 
 private fun JsonObject.repositoryName(): String? = (get("repo") as? JsonObject)?.stringOrNull("full_name")

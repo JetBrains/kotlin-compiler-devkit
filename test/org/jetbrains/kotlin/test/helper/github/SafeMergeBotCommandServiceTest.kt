@@ -147,6 +147,7 @@ class SafeMergeBotCommandServiceTest : BasePlatformTestCase() {
             url = PULL_REQUEST_URL,
             headSha = "0123456789abcdef0123456789abcdef01234567",
             number = 42,
+            title = "Fix the resolver",
         )
     }
 }

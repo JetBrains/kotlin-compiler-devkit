@@ -6,8 +6,12 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import com.intellij.openapi.actionSystem.Presentation
+import com.intellij.openapi.util.TextRange
+import com.intellij.ui.SimpleColoredComponent
+import com.intellij.ui.SimpleTextAttributes
 import com.intellij.util.ui.EmptyIcon
 import com.intellij.util.ui.JBUI
+import java.awt.Color
 import java.awt.event.MouseEvent
 import javax.swing.ImageIcon
 import javax.swing.JComponent
@@ -67,6 +71,42 @@ class RemoteRunBranchTreeTest {
     }
 
     @Test
+    fun pullRequestTitleEndsTheRowWithItsMatchesHighlighted() = onEdt {
+        val review = RemoteRunReviewBadge(EmptyIcon.create(16), "Review tooltip")
+        val renderer = RemoteRunBranchCellRenderer(pullRequestIcon = ImageIcon(), pullRequestStatusIcon = ImageIcon())
+        fun render(hasPullRequest: Boolean, title: String?, matches: List<TextRange>? = null) =
+            renderer.render(JLabel("branch"), hasPullRequest, null, null, null, review, title, Color.GRAY, matches)
+
+        val row = render(hasPullRequest = true, title = "<html><b>Fix</b> the resolver")
+        val titleComponent = row.components.last() as SimpleColoredComponent
+        assertEquals(5, row.componentCount)
+        assertEquals("<html><b>Fix</b> the resolver", titleComponent.getCharSequence(false).toString())
+
+        /* One renderer renders every row, so the title replaces the one of the previous row. */
+        render(hasPullRequest = true, title = "Fix the resolver", matches = listOf(TextRange(4, 7)))
+        val fragments = titleComponent.iterator()
+        val styledTexts = buildList {
+            while (fragments.hasNext()) {
+                val text = fragments.next()
+                assertEquals(Color.GRAY, fragments.textAttributes.fgColor)
+                add(text to fragments.textAttributes.style)
+            }
+        }
+        assertEquals(
+            listOf(
+                "Fix " to SimpleTextAttributes.STYLE_PLAIN,
+                "the" to SimpleTextAttributes.STYLE_BOLD,
+                " resolver" to SimpleTextAttributes.STYLE_PLAIN,
+            ),
+            styledTexts,
+        )
+
+        assertEquals(4, render(hasPullRequest = true, title = null).componentCount)
+        assertEquals(4, render(hasPullRequest = true, title = " ").componentCount)
+        assertEquals(1, render(hasPullRequest = false, title = "Title").componentCount)
+    }
+
+    @Test
     fun reviewTooltipIsShownOverTheReviewBadgeOnly() = onEdt {
         val renderer = RemoteRunBranchCellRenderer(
             pullRequestIcon = EmptyIcon.create(16),
@@ -118,6 +158,25 @@ class RemoteRunBranchTreeTest {
     fun filterUsesGitBranchesFuzzyMatchingCaseInsensitively() {
         assertEquals(listOf("sellmair/fed/test-2"), filterRemoteRunBranchNames(branches, "sfed"))
         assertEquals(listOf("rr/sellmair/KT-123"), filterRemoteRunBranchNames(branches, "kt-"))
+    }
+
+    @Test
+    fun filterAlsoMatchesPullRequestTitles() {
+        val titles = mapOf("backup/old" to "Fix the overload resolver", "rr/sellmair/KT-123" to "Update Gradle")
+
+        assertEquals(listOf("backup/old"), filterRemoteRunBranchNames(branches, "resolver", titles))
+        assertEquals(listOf("backup/old"), filterRemoteRunBranchNames(branches, "overload res", titles))
+        assertEquals(listOf("backup/old"), filterRemoteRunBranchNames(branches, "old", mapOf("backup/old" to "Update")))
+        assertEquals(emptyList(), filterRemoteRunBranchNames(branches, "resolver"))
+    }
+
+    @Test
+    fun bestMatchPrefersBranchNamesOverPullRequestTitles() {
+        val titles = mapOf("master" to "Update fed tests", "backup/old" to "Fix the resolver")
+
+        assertEquals("sellmair/fed/test-2", bestMatchingRemoteRunBranchName(branches, "fed", titles))
+        assertEquals("backup/old", bestMatchingRemoteRunBranchName(branches, "resolver", titles))
+        assertNull(bestMatchingRemoteRunBranchName(branches, "nothing", titles))
     }
 
     @Test

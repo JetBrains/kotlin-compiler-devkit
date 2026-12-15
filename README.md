@@ -167,7 +167,7 @@ The "Remote Run" tool window launches and follows the aggregate TeamCity test ru
   the aggregate gate they launched. The refresh button itself turns into a spinner while fetching, and a status
   line under the tree explains the outcome. Any branch can also be fetched on demand from its context menu
   ("Refresh Branch").
-- Branches can be searched; their icon shows the latest run status.
+- Branches can be searched by name and pull request title; their icon shows the latest run status.
 - Branches of your own open `JetBrains/kotlin` pull requests are listed even when they do not exist locally, marked
   "(remote)".
 - Running builds can be stopped; a new launch offers to stop unfinished runs on the same branch.

@@ -19,8 +19,8 @@ follows it until it finishes. It is the same run a GitHub `/dry-run` comment or 
   or to use **Launch: Safe Merge Dry Run (Rebase)**.
 - All local branches are listed: the current branch first, then branches by their latest run, then the rest by name.
   Branches of your own open `JetBrains/kotlin` pull requests that do not exist locally follow at the end, marked
-  "(remote)"; this needs a GitHub account configured in the IDE. The search field filters them like the Git branches
-  popup.
+  "(remote)"; this needs a GitHub account configured in the IDE. The search field filters them by
+  branch name and pull request title, with the same fuzzy matching as the Git branches popup.
 - Branches start collapsed. Use **Expand All Branches** or **Collapse All Branches** in the toolbar to change the
   currently displayed branch rows; these controls do not expand or collapse build and failed-test rows. Individual
   branch expansion choices are retained across refreshes and filtering for the tool window session.
@@ -51,8 +51,9 @@ follows it until it finishes. It is the same run a GitHub `/dry-run` comment or 
   local branch tracking it), and "Refresh Branch", which fetches its aggregate builds and safe merges on
   demand; branches outside the recently checked out ones are fetched only that way. Branches with unfinished
   launched safe merges keep being refreshed automatically.
-- A branch with an open or merged pull request in `JetBrains/kotlin` shows the GitHub logo to the right of its name; its
-  context menu offers "Open Pull Request" to open it in the browser and "Open Pull Request in IDE" to open it in the
+- A branch with an open or merged pull request in `JetBrains/kotlin` shows the GitHub logo to the right of its name and
+  the pull request's title, grayed, at the end of the row; its context menu
+  offers "Open Pull Request" to open it in the browser and "Open Pull Request in IDE" to open it in the
   GitHub plugin's "Pull requests" tool window; the latter is hidden until the GitHub integration is installed and
   configured, that is, an account is logged in and the project knows the `JetBrains/kotlin` repository on GitHub. The
   pull request of every listed branch is resolved when the tool window becomes visible and on **Refresh**, at most once

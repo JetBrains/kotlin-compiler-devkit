@@ -102,11 +102,11 @@ class RemoteRunBranchOrderTest {
     @Test
     fun onlyNonlocalBranchesWithAnOpenPullRequestAreRemotePullRequestBranches() {
         val openPullRequest = BranchPullRequest.Open(
-            OpenKotlinPullRequest("https://github.com/JetBrains/kotlin/pull/42", "0".repeat(40), number = 42),
+            OpenKotlinPullRequest("https://github.com/JetBrains/kotlin/pull/42", "0".repeat(40), number = 42, title = "Open"),
             codeOwnersReview = null,
         )
         val mergedPullRequest = BranchPullRequest.Merged(
-            MergedKotlinPullRequest("https://github.com/JetBrains/kotlin/pull/41", number = 41, baseBranchName = "master")
+            MergedKotlinPullRequest("https://github.com/JetBrains/kotlin/pull/41", number = 41, baseBranchName = "master", title = "Merged")
         )
 
         val branchNames = remotePullRequestBranchNames(

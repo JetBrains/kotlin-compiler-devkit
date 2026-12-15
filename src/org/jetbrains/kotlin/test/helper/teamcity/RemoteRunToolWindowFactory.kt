@@ -168,7 +168,10 @@ private data class TreeContent(
     val pullRequestsByBranch: Map<String, BranchPullRequest>,
     val remotePullRequestBranchNames: List<String>,
     val filterText: String,
-)
+) {
+    val pullRequestTitlesByBranch: Map<String, String>
+        get() = pullRequestsByBranch.mapValues { (_, pullRequest) -> pullRequest.title }
+}
 
 /**
  * The Remote Run tool window body: all local branches and their TeamCity builds grouped by branch —
@@ -250,6 +253,12 @@ private class RemoteRunToolWindowPanel(
                     background = component.background,
                     toolTipText = (component as? JComponent)?.toolTipText,
                     review = branch.reviewBadge,
+                    pullRequestTitle = branch.pullRequest?.title,
+                    pullRequestTitleForeground =
+                        if (selected) component.foreground else SimpleTextAttributes.GRAYED_ATTRIBUTES.fgColor,
+                    pullRequestTitleMatches = branch.pullRequest?.title?.let { title ->
+                        remoteRunMatchingRanges(title, searchField.text)
+                    },
                 )
             }
         }
@@ -578,8 +587,11 @@ private class RemoteRunToolWindowPanel(
         }
 
         if (filterChanged) {
-            val bestBranchName =
-                bestMatchingRemoteRunBranchName(branchNodes().map { node -> node.branchName }, content.filterText)
+            val bestBranchName = bestMatchingRemoteRunBranchName(
+                branchNodes().map { node -> node.branchName },
+                content.filterText,
+                content.pullRequestTitlesByBranch,
+            )
             val bestBranchNode = branchNodes().firstOrNull { node -> node.branchName == bestBranchName }
             if (bestBranchNode != null) {
                 tree.selectionPath = TreePath(bestBranchNode.path)
@@ -659,7 +671,9 @@ private class RemoteRunToolWindowPanel(
             builds = content.builds,
             pendingLaunchBranchName = launchProgress?.branchName,
             remotePullRequestBranchNames = content.remotePullRequestBranchNames,
-        ).let { branchNames -> filterRemoteRunBranchNames(branchNames, content.filterText) }
+        ).let { branchNames ->
+            filterRemoteRunBranchNames(branchNames, content.filterText, content.pullRequestTitlesByBranch)
+        }
 
         val root = DefaultMutableTreeNode("Remote Run")
         for (branchName in orderedBranchNames) {
@@ -1204,9 +1218,7 @@ private class RemoteRunToolWindowPanel(
                     val branchNameAttributes =
                         if (value.isCurrent) SimpleTextAttributes.REGULAR_BOLD_ATTRIBUTES
                         else SimpleTextAttributes.REGULAR_ATTRIBUTES
-                    val matchingFragments =
-                        remoteRunBranchMatcher(searchField.text)?.match(value.branchName)
-                            ?.map { TextRange(it.startOffset, it.endOffset) }
+                    val matchingFragments = remoteRunMatchingRanges(value.branchName, searchField.text)
                     if (matchingFragments == null) {
                         append(value.branchName, branchNameAttributes)
                     } else {
@@ -1449,10 +1461,22 @@ internal class RemoteRunBranchCellRenderer(
     }
 
     /**
+     * Anyone can choose the title of a pull request, so it must not be interpreted as HTML, which,
+     * unlike a label, this component never does.
+     */
+    private val pullRequestTitleComponent = SimpleColoredComponent().apply {
+        isOpaque = false
+        border = JBUI.Borders.emptyLeft(4)
+    }
+
+    /**
      * The tooltip of [reviewBadge] in the row rendered last; one renderer renders every row.
      */
     private var reviewToolTipText: String? = null
 
+    /**
+     * @param pullRequestTitleMatches the parts of [pullRequestTitle] the search matched, if any.
+     */
     fun render(
         branchComponent: Component,
         hasPullRequest: Boolean,
@@ -1460,6 +1484,9 @@ internal class RemoteRunBranchCellRenderer(
         background: Color?,
         toolTipText: String?,
         review: RemoteRunReviewBadge? = null,
+        pullRequestTitle: String? = null,
+        pullRequestTitleForeground: Color? = null,
+        pullRequestTitleMatches: List<TextRange>? = null,
     ): JPanel {
         panel.removeAll()
         panel.background = background
@@ -1486,6 +1513,19 @@ internal class RemoteRunBranchCellRenderer(
                 reviewBadge.icon = review.icon
                 reviewToolTipText = review.toolTipText
                 panel.add(reviewBadge)
+            }
+
+            if (!pullRequestTitle.isNullOrBlank()) {
+                pullRequestTitleComponent.clear()
+                pullRequestTitleComponent.font = branchComponent.font
+                SpeedSearchUtil.appendColoredFragments(
+                    pullRequestTitleComponent,
+                    pullRequestTitle,
+                    pullRequestTitleMatches.orEmpty(),
+                    SimpleTextAttributes(SimpleTextAttributes.STYLE_PLAIN, pullRequestTitleForeground),
+                    SimpleTextAttributes(SimpleTextAttributes.STYLE_BOLD, pullRequestTitleForeground),
+                )
+                panel.add(pullRequestTitleComponent)
             }
         }
 
@@ -1582,23 +1622,55 @@ internal fun remoteRunBranchMatcher(query: String): MinusculeMatcher? {
     return NameUtil.buildMatcher("*$trimmedQuery").build()
 }
 
-internal fun filterRemoteRunBranchNames(branchNames: List<String>, query: String): List<String> {
+/**
+ * The parts of [text] that [query] matches; null when it does not match or the query is blank.
+ */
+internal fun remoteRunMatchingRanges(text: String, query: String): List<TextRange>? =
+    remoteRunBranchMatcher(query)?.match(text)?.map { fragment -> TextRange(fragment.startOffset, fragment.endOffset) }
+
+/**
+ * Keeps the branches whose name or pull request title matches [query].
+ */
+internal fun filterRemoteRunBranchNames(
+    branchNames: List<String>,
+    query: String,
+    pullRequestTitlesByBranch: Map<String, String> = emptyMap(),
+): List<String> {
     val matcher = remoteRunBranchMatcher(query) ?: return branchNames
 
     return branchNames.filter { branchName ->
-        matcher.match(branchName) != null
+        matcher.match(branchName) != null ||
+            pullRequestTitlesByBranch[branchName]?.let { title -> matcher.match(title) } != null
     }
 }
 
-internal fun bestMatchingRemoteRunBranchName(branchNames: List<String>, query: String): String? {
+/**
+ * The branch whose name matches [query] best or, when no name matches, whose pull request title does.
+ */
+internal fun bestMatchingRemoteRunBranchName(
+    branchNames: List<String>,
+    query: String,
+    pullRequestTitlesByBranch: Map<String, String> = emptyMap(),
+): String? {
     val matcher = remoteRunBranchMatcher(query) ?: return null
+
+    return bestMatchingBranchName(branchNames, matcher) { branchName -> branchName }
+        ?: bestMatchingBranchName(branchNames, matcher) { branchName -> pullRequestTitlesByBranch[branchName] }
+}
+
+private fun bestMatchingBranchName(
+    branchNames: List<String>,
+    matcher: MinusculeMatcher,
+    searchedText: (branchName: String) -> String?,
+): String? {
     var bestBranchName: String? = null
     var bestMatchingDegree = Int.MIN_VALUE
     var bestMatchStartOffset = Int.MAX_VALUE
 
     for (branchName in branchNames) {
-        val fragments = matcher.match(branchName) ?: continue
-        val matchingDegree = matcher.matchingDegree(branchName, false, fragments)
+        val text = searchedText(branchName) ?: continue
+        val fragments = matcher.match(text) ?: continue
+        val matchingDegree = matcher.matchingDegree(text, false, fragments)
         val matchStartOffset = fragments.first().startOffset
 
         if (matchingDegree > bestMatchingDegree ||

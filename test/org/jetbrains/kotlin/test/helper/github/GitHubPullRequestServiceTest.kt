@@ -35,6 +35,7 @@ class GitHubPullRequestServiceTest : BasePlatformTestCase() {
         url = "https://github.com/JetBrains/kotlin/pull/$number",
         headSha = "0123456789abcdef0123456789abcdef01234567",
         number = number.toLong(),
+        title = "Fix the resolver",
     )
 
     /**
@@ -44,6 +45,7 @@ class GitHubPullRequestServiceTest : BasePlatformTestCase() {
         url = "https://github.com/JetBrains/kotlin/pull/42",
         number = 42,
         baseBranchName = "master",
+        title = "Fix the resolver",
     )
 
     private fun approvedReview(reviewer: String) = CodeOwnersReview.Rules(
