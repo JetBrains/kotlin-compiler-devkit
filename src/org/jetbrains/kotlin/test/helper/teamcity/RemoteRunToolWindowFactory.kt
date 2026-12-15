@@ -66,7 +66,8 @@ import javax.swing.tree.TreeCellRenderer
 import javax.swing.tree.TreePath
 
 /**
- * The Remote Run tool window is only offered in Kotlin monorepo projects.
+ * The Remote Run tool window, shown to the user as "Kotlin PRs & Builds", is only offered in Kotlin
+ * monorepo projects.
  */
 class RemoteRunToolWindowFactory : ToolWindowFactory, DumbAware {
     override fun shouldBeAvailable(project: Project): Boolean = project.kotlinMonorepoRepository() != null

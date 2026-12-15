@@ -8,19 +8,23 @@
   `kotlin.compiler.devkit.project.view.nest.test.data.variants` registry key. It applies to the directories under the
   configured test data files and follows the "File Nesting" option of the Project View.
   "Select in Project View" and autoscroll from source select the main file for a variant nested under a Kotlin file.
-- List the branches of your own open `JetBrains/kotlin` pull requests in the "Remote Run" tool window even when they do
-  not exist locally, marked "(remote)". "Checkout Branch" and the launch actions fetch such a branch first.
-- Resolve the pull requests in the "Remote Run" tool window in parallel and show each one as soon as it is known.
-- Show the title of a branch's open or merged pull request in the "Remote Run" tool window.
-- Order the branches in the "Remote Run" tool window by the status of their pull request, the ones you can act on first:
-  approved, changes requested, missing reviewers, waiting for review, merged, and branches without a pull request last.
-- Match pull request titles, too, in the search field of the "Remote Run" tool window.
-- Add "Remove Branches of Merged or Closed Pull Requests" to the toolbar of the "Remote Run" tool window. It lists the
-  local branches whose pull request is merged or closed and removes the selected ones. Worktrees that have a selected
-  branch checked out are switched to a detached HEAD after a warning.
-- Add "Show in Git Log" to the context menu of a branch in the "Remote Run" tool window.
+- Rename the "Remote Run" tool window to "Kotlin PRs & Builds".
+- List the branches of your own open `JetBrains/kotlin` pull requests in the "Kotlin PRs & Builds" tool window even when
+  they do not exist locally, marked "(remote)". "Checkout Branch" and the launch actions fetch such a branch first.
+- Resolve the pull requests in the "Kotlin PRs & Builds" tool window in parallel and show each one as soon as it is
+  known.
+- Show the title of a branch's open or merged pull request in the "Kotlin PRs & Builds" tool window.
+- Order the branches in the "Kotlin PRs & Builds" tool window by the status of their pull request, the ones you can act
+  on first: approved, changes requested, missing reviewers, waiting for review, merged, and branches without a pull
+  request last.
+- Match pull request titles, too, in the search field of the "Kotlin PRs & Builds" tool window.
+- Add "Remove Branches of Merged or Closed Pull Requests" to the toolbar of the "Kotlin PRs & Builds" tool window. It
+  lists the local branches whose pull request is merged or closed and removes the selected ones. Worktrees that have a
+  selected branch checked out are switched to a detached HEAD after a warning.
+- Add "Show in Git Log" to the context menu of a branch in the "Kotlin PRs & Builds" tool window.
 - Fetch the TeamCity builds of the checked out branch and of every branch with an open or merged pull request in the
-  "Remote Run" tool window instead of the 10 most recently checked out branches. Use "Refresh Branch" for other branches.
+  "Kotlin PRs & Builds" tool window instead of the 10 most recently checked out branches. Use "Refresh Branch" for other
+  branches.
 
 ## 1.0.155
 - Add the "Remote Run" tool window: launch, follow and stop aggregate TeamCity test runs for local branches, with test

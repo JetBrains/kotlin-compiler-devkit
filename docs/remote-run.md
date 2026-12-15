@@ -1,6 +1,6 @@
-# Remote Run
+# Kotlin PRs & Builds
 
-The "Remote Run" tool window launches the aggregate TeamCity test run for a branch of the Kotlin repository and
+The "Kotlin PRs & Builds" tool window launches the aggregate TeamCity test run for a branch of the Kotlin repository and
 follows it until it finishes. It is the same run a GitHub `/dry-run` comment or `scripts/teamcity-run.sh` starts.
 
 ## Requirements
