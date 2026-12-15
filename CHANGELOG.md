@@ -16,7 +16,8 @@
   approved, changes requested, missing reviewers, waiting for review, merged, and branches without a pull request last.
 - Match pull request titles, too, in the search field of the "Remote Run" tool window.
 - Add "Remove Branches of Merged or Closed Pull Requests" to the toolbar of the "Remote Run" tool window. It lists the
-  local branches whose pull request is merged or closed and removes the selected ones.
+  local branches whose pull request is merged or closed and removes the selected ones. Worktrees that have a selected
+  branch checked out are switched to a detached HEAD after a warning.
 - Add "Show in Git Log" to the context menu of a branch in the "Remote Run" tool window.
 - Fetch the TeamCity builds of the checked out branch and of every branch with an open or merged pull request in the
   "Remote Run" tool window instead of the 10 most recently checked out branches. Use "Refresh Branch" for other branches.

@@ -30,8 +30,13 @@ follows it until it finishes. It is the same run a GitHub `/dry-run` comment or 
 - **Remove Branches of Merged or Closed Pull Requests** in the toolbar looks up the pull requests of all local branches
   and lists the branches that have no open pull request and whose latest one is merged or closed, to choose which to
   remove. Branches whose last commit is newer than the end of the pull request, or where that is unknown, are marked and
-  not selected. `master` and the checked out branch are never offered, and remote branches are kept. The Git plugin's
-  notification about each removed branch offers to restore it.
+  not selected. `master` is never offered, and remote branches are kept. The Git plugin's notification about each removed
+  branch offers to restore it.
+- A branch that is checked out, in the project or in another worktree, is listed with the path of the worktree and is
+  not selected by default. If it is selected, the dialog warns that the worktree will be switched to a detached HEAD at
+  the same commit, which keeps uncommitted changes. If that fails, for example because of unresolved conflicts, the branch
+  is kept and the error is shown. A branch whose worktree folder is missing can be removed only after
+  `git worktree prune`. Restoring a branch does not check it out again.
 - Besides the runs launched from the IDE, the newest aggregate TeamCity builds of the checked out branch and of every
   branch with an open or merged pull request are shown. The pull requests are resolved first, then the builds are
   fetched and kept in memory only. Builds of other branches without a pull request are fetched on demand

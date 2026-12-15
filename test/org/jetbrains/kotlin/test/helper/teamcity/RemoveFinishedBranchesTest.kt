@@ -1,20 +1,57 @@
 package org.jetbrains.kotlin.test.helper.teamcity
 
+import org.jetbrains.kotlin.test.helper.git.BranchWorktree
 import org.jetbrains.kotlin.test.helper.github.FinishedPullRequestBranch
+import java.nio.file.Path
 import java.time.Instant
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class RemoveFinishedBranchesTest {
     private val closedAt = Instant.parse("2026-11-20T11:13:21Z")
 
+    private val worktree = BranchWorktree(Path.of("worktree"))
+    private val otherWorktree = BranchWorktree(Path.of("other"))
+
     @Test
-    fun neitherMasterNorTheCheckedOutBranchCanBeRemoved() {
-        assertEquals(
-            listOf("feature", "fix"),
-            removalCandidates(listOf("feature", "master", "current", "fix"), currentBranchName = "current"),
+    fun onlyUntouchedBranchesThatAreNotCheckedOutAreSelectedByDefault() {
+        val removableBranches = removableBranches(
+            listOf(finishedBranch("checked-out"), finishedBranch("newer"), finishedBranch("untouched")),
+            lastCommitTimes = mapOf(
+                "checked-out" to closedAt,
+                "newer" to closedAt.plusSeconds(1),
+                "untouched" to closedAt,
+            ),
+            worktreesByBranch = mapOf("checked-out" to listOf(worktree), "master" to listOf(otherWorktree)),
         )
-        assertEquals(listOf("feature"), removalCandidates(listOf("feature", "master"), currentBranchName = null))
+
+        assertEquals(
+            listOf("checked-out" to false, "newer" to false, "untouched" to true),
+            removableBranches.map { it.branch.branchName to it.isSelectedByDefault },
+        )
+        assertEquals(
+            listOf(listOf(worktree), emptyList(), emptyList()),
+            removableBranches.map { it.worktrees },
+        )
+    }
+
+    @Test
+    fun aBranchWithAMissingWorktreeCannotBeRemoved() {
+        assertTrue(removableBranch().isRemovable)
+        assertTrue(removableBranch(worktree).isRemovable)
+        assertFalse(removableBranch(worktree, otherWorktree.copy(isMissing = true)).isRemovable)
+    }
+
+    @Test
+    fun onlyAnnouncedWorktreesThatStillHaveTheBranchAreDetached() {
+        val branch = removableBranch(worktree, otherWorktree)
+
+        assertEquals(listOf(worktree, otherWorktree), worktreesToDetach(branch, listOf(worktree, otherWorktree)))
+        assertEquals(listOf(worktree), worktreesToDetach(branch, listOf(worktree)))
+        assertEquals(emptyList(), worktreesToDetach(branch, emptyList()))
+        assertEquals(emptyList(), worktreesToDetach(removableBranch(worktree), listOf(worktree, otherWorktree)))
     }
 
     @Test
@@ -33,6 +70,7 @@ class RemoveFinishedBranchesTest {
                 "newer" to closedAt.plusSeconds(1),
                 "close-unknown" to closedAt,
             ),
+            worktreesByBranch = emptyMap(),
         )
 
         assertEquals(
@@ -46,6 +84,9 @@ class RemoveFinishedBranchesTest {
             removableBranches.map { it.branch.branchName to it.mayHaveNewerCommits },
         )
     }
+
+    private fun removableBranch(vararg worktrees: BranchWorktree) =
+        RemovableBranch(finishedBranch("feature"), mayHaveNewerCommits = false, worktrees.toList())
 
     private fun finishedBranch(branchName: String, closedAt: Instant? = this.closedAt) =
         FinishedPullRequestBranch(branchName, pullRequestNumber = 42, "Fix the resolver", isMerged = true, closedAt)

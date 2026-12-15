@@ -4,6 +4,7 @@ import com.intellij.openapi.application.EDT
 import com.intellij.openapi.diagnostic.logger
 import com.intellij.openapi.progress.coroutineToIndicator
 import com.intellij.openapi.project.Project
+import com.intellij.openapi.vcs.VcsException
 import com.intellij.openapi.vcs.VcsNotifier
 import com.intellij.platform.ide.progress.withBackgroundProgress
 import com.intellij.platform.util.progress.reportProgressScope
@@ -14,6 +15,7 @@ import git4idea.GitReference
 import git4idea.branch.GitBrancher
 import git4idea.commands.Git
 import git4idea.commands.GitCommand
+import git4idea.commands.GitCommandResult
 import git4idea.commands.GitLineHandler
 import git4idea.repo.GitRemote
 import git4idea.repo.GitRepository
@@ -28,6 +30,7 @@ import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
+import java.nio.file.Path
 import java.time.Instant
 
 object Git {
@@ -372,6 +375,43 @@ object Git {
     }
 
     /**
+     * The worktrees of [repository], its own checkout included, by the name of the branch checked out
+     * there. Empty when git couldn't answer.
+     */
+    internal suspend fun worktreesByBranch(repository: GitRepository): Map<String, List<BranchWorktree>> = coroutineToIndicator {
+        val worktrees = try {
+            git.listWorktrees(repository)
+        } catch (exception: VcsException) {
+            logger.warn("Failed to list the worktrees of ${repository.root}", exception)
+            emptyList()
+        }
+
+        worktrees
+            .filter { worktree -> worktree.currentBranch != null }
+            .groupBy(
+                keySelector = { worktree -> worktree.currentBranch!!.name },
+                valueTransform = { worktree ->
+                    BranchWorktree(
+                        path = Path.of(worktree.path.path),
+                        isCurrent = worktree.isCurrent,
+                        isMissing = worktree.isPrunable,
+                    )
+                },
+            )
+    }
+
+    /**
+     * Switches the worktree at [worktreePath] from its branch to the commit it is at; uncommitted
+     * changes are kept. Git refuses that while there are unresolved conflicts.
+     */
+    context(project: Project)
+    internal suspend fun detachWorktree(worktreePath: Path): GitCommandResult = coroutineToIndicator {
+        git.runCommand {
+            GitLineHandler(project, worktreePath, GitCommand.CHECKOUT).apply { addParameters("--detach") }
+        }
+    }
+
+    /**
      * The number of commits in [revisionRange] (e.g. "origin/main..main"), or null when git couldn't answer.
      */
     context(project: Project)
@@ -467,6 +507,14 @@ internal fun branchPushState(
     aheadCount > 0 -> BranchPushState.Unpushed
     else -> BranchPushState.Pushed
 }
+
+/**
+ * A worktree that has a branch checked out.
+ *
+ * @property isCurrent whether this is the checkout opened in the project.
+ * @property isMissing whether the folder is gone, although git still knows the worktree.
+ */
+internal data class BranchWorktree(val path: Path, val isCurrent: Boolean = false, val isMissing: Boolean = false)
 
 /**
  * Parses lines of a commit time in epoch seconds and the full name of a local branch; other lines
