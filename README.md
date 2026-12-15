@@ -62,7 +62,9 @@ In the top right, a toolbar (3) can be found that offers the following features:
 Using the context menu of **one or multiple files or directories** containing test data files
 (e.g. in the Project tool window, in breadcrumbs, in VCS), you can run or debug the test(s) using one or all test runners (1).
 
-In the commit tool window, an action (2) is available to run all tests on all modified test data files. 
+In the commit tool window, an action (2) is available to run all tests on all modified test data files.
+The same action in the toolbar of the Git log's changed files panel runs all tests on all test data files changed in the
+selected commits.
 
 ### Apply Diffs
 

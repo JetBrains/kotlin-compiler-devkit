@@ -309,6 +309,7 @@
                 description="Run all tests related to changed test data files"
                 icon="AllIcons.RunConfigurations.Junit">
             <add-to-group group-id="ChangesViewToolbar" anchor="last"/>
+            <add-to-group group-id="Vcs.Log.ChangesBrowser.Toolbar" anchor="last"/>
         </action>
 
         <action id="CopyTextWithoutMetadata"
