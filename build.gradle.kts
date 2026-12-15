@@ -106,10 +106,19 @@ sourceSets {
 }
 
 (tasks["runIde"] as JavaExec).apply {
-    maxHeapSize = "3g"
+    maxHeapSize = "6g"
 }
 
 intellijPlatformTesting.runIde.register("runIde263") {
     type = IntelliJPlatformType.IntellijIdea
     version = "2026.3"
+
+    plugins {
+        // The DevKit version from `dependencies` is only compatible with the IDE version used for compilation.
+        compatiblePlugin("DevKit")
+    }
+
+    task {
+        maxHeapSize = "6g"
+    }
 }
