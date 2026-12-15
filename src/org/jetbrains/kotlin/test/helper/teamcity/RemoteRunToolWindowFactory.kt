@@ -176,8 +176,9 @@ private data class TreeContent(
 /**
  * The Remote Run tool window body: all local branches and their TeamCity builds grouped by branch —
  * remembered launches plus the aggregate builds fetched for the branches — with the currently checked
- * out branch pinned first and branches with runs ordered by their latest run. Branches of the user's
- * own open pull requests that do not exist locally come last.
+ * out branch pinned first, then the branches with a pull request, then the others; see
+ * [orderRemoteRunBranchNames]. Branches of the user's own open pull requests are listed even when
+ * they do not exist locally.
  *
  * Build statuses come from [TeamCityBuildStatusService]'s cache, which polls only while this
  * tool window is visible; status changes merely repaint the tree, structure changes rebuild it.
@@ -671,6 +672,7 @@ private class RemoteRunToolWindowPanel(
             builds = content.builds,
             pendingLaunchBranchName = launchProgress?.branchName,
             remotePullRequestBranchNames = content.remotePullRequestBranchNames,
+            branchNamesWithPullRequest = content.pullRequestsByBranch.keys,
         ).let { branchNames ->
             filterRemoteRunBranchNames(branchNames, content.filterText, content.pullRequestTitlesByBranch)
         }
@@ -1685,12 +1687,18 @@ private fun bestMatchingBranchName(
     return bestBranchName
 }
 
+/**
+ * The current branch comes first, then the branches with an open or merged pull request, then the
+ * others. Both groups start with the pending launch and the branches with runs, the latest run
+ * first, followed by the remaining local branches and the remote ones, each by name.
+ */
 internal fun orderRemoteRunBranchNames(
     currentBranchName: String?,
     localBranchNames: List<String>,
     builds: List<RememberedTeamCityBuild>,
     pendingLaunchBranchName: String?,
     remotePullRequestBranchNames: List<String> = emptyList(),
+    branchNamesWithPullRequest: Set<String> = emptySet(),
 ): List<String> {
     val latestBuildTimestampByBranch = builds.groupBy { build -> build.branchName }
         .mapValues { (_, branchBuilds) -> branchBuilds.maxOf { build -> build.launchTimestamp } }
@@ -1713,11 +1721,18 @@ internal fun orderRemoteRunBranchNames(
         .sorted()
         .toList()
 
-    return buildList {
-        currentBranchName?.let(::add)
+    val otherBranches = buildList {
         addAll(branchesWithBuilds)
         addAll(otherLocalBranches)
         addAll(remotePullRequestBranchNames.sorted())
+    }
+    val (withPullRequest, withoutPullRequest) =
+        otherBranches.partition { branchName -> branchName in branchNamesWithPullRequest }
+
+    return buildList {
+        currentBranchName?.let(::add)
+        addAll(withPullRequest)
+        addAll(withoutPullRequest)
     }.distinct().filterNot { branchName -> branchName == MASTER_BRANCH_NAME }
 }
 

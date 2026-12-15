@@ -12,6 +12,7 @@
   not exist locally, marked "(remote)". "Checkout Branch" and the launch actions fetch such a branch first.
 - Resolve the pull requests in the "Remote Run" tool window in parallel and show each one as soon as it is known.
 - Show the title of a branch's open or merged pull request in the "Remote Run" tool window.
+- List branches with an open or merged pull request above the others in the "Remote Run" tool window.
 - Match pull request titles, too, in the search field of the "Remote Run" tool window.
 
 ## 1.0.155

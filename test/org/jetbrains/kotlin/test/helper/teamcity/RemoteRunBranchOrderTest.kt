@@ -100,6 +100,27 @@ class RemoteRunBranchOrderTest {
     }
 
     @Test
+    fun placesBranchesWithAPullRequestAboveTheOthersButBelowTheCurrentBranch() {
+        val orderedBranches = orderRemoteRunBranchNames(
+            currentBranchName = "current",
+            localBranchNames = listOf("current", "a-plain", "b-pr", "c-pr", "run-plain", "run-pr-old", "run-pr-new"),
+            builds = listOf(
+                rememberedBuild("run-pr-old", 10),
+                rememberedBuild("run-pr-new", 20),
+                rememberedBuild("run-plain", 30),
+            ),
+            pendingLaunchBranchName = null,
+            remotePullRequestBranchNames = listOf("a-remote-pr"),
+            branchNamesWithPullRequest = setOf("a-remote-pr", "c-pr", "b-pr", "run-pr-old", "run-pr-new"),
+        )
+
+        assertEquals(
+            listOf("current", "run-pr-new", "run-pr-old", "b-pr", "c-pr", "a-remote-pr", "run-plain", "a-plain"),
+            orderedBranches,
+        )
+    }
+
+    @Test
     fun onlyNonlocalBranchesWithAnOpenPullRequestAreRemotePullRequestBranches() {
         val openPullRequest = BranchPullRequest.Open(
             OpenKotlinPullRequest("https://github.com/JetBrains/kotlin/pull/42", "0".repeat(40), number = 42, title = "Open"),

@@ -17,10 +17,11 @@ follows it until it finishes. It is the same run a GitHub `/dry-run` comment or 
 
 - **Launch: Aggregate (master)** (toolbar) always runs the checked out branch. Right-click a branch to run another one
   or to use **Launch: Safe Merge Dry Run (Rebase)**.
-- All local branches are listed: the current branch first, then branches by their latest run, then the rest by name.
-  Branches of your own open `JetBrains/kotlin` pull requests that do not exist locally follow at the end, marked
-  "(remote)"; this needs a GitHub account configured in the IDE. The search field filters them by
-  branch name and pull request title, with the same fuzzy matching as the Git branches popup.
+- All local branches are listed: the current branch first, then branches with an open or merged pull request, then the
+  others. Both groups list branches by their latest run, then the rest by name. Branches of your own open
+  `JetBrains/kotlin` pull requests that do not exist locally are listed as well, marked "(remote)"; this needs a GitHub
+  account configured in the IDE. The search field filters them by branch name and pull request title, with the same
+  fuzzy matching as the Git branches popup.
 - Branches start collapsed. Use **Expand All Branches** or **Collapse All Branches** in the toolbar to change the
   currently displayed branch rows; these controls do not expand or collapse build and failed-test rows. Individual
   branch expansion choices are retained across refreshes and filtering for the tool window session.
