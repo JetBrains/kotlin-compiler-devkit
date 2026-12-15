@@ -7,6 +7,8 @@ import com.intellij.openapi.project.Project
 import com.intellij.openapi.vcs.VcsNotifier
 import com.intellij.platform.ide.progress.withBackgroundProgress
 import com.intellij.platform.util.progress.reportProgressScope
+import com.intellij.vcs.log.impl.VcsProjectLog
+import com.intellij.vcs.log.visible.filters.VcsLogFilterObject
 import git4idea.GitNotificationIdsHolder
 import git4idea.GitReference
 import git4idea.branch.GitBrancher
@@ -257,12 +259,58 @@ object Git {
      */
     context(project: Project)
     internal suspend fun checkoutRemoteBranch(repository: GitRepository, branchName: String) {
-        val remoteName = when (val choice = teamCityRemoteChoice(repository, branchName)) {
+        val remoteName = remoteNameOfBranch(repository, branchName)
+        if (!fetchRemoteBranchWithProgress(repository, remoteName, branchName)) return
+
+        withContext(Dispatchers.EDT) {
+            GitBrancher.getInstance(project)
+                .checkoutNewBranchStartingFrom(branchName, "$remoteName/$branchName", listOf(repository), null)
+        }
+    }
+
+    /**
+     * Shows only the commits of [branchName] in the main tab of the Git log, replacing the filters
+     * set there. For a branch that does not exist locally, the log shows the remote one, which is
+     * fetched if it isn't known yet.
+     */
+    @Suppress("UnstableApiUsage") // The type of the main log tab is experimental
+    context(project: Project)
+    internal suspend fun showBranchInLog(repository: GitRepository, branchName: String) {
+        val shownBranchName = if (repository.branches.findLocalBranch(branchName) != null) {
+            branchName
+        } else {
+            val remoteName = remoteNameOfBranch(repository, branchName)
+            val isKnown = repository.branches.findRemoteBranch("$remoteName/$branchName") != null
+            if (!isKnown && !fetchRemoteBranchWithProgress(repository, remoteName, branchName)) return
+            "$remoteName/$branchName"
+        }
+
+        val filters = VcsLogFilterObject.collection(
+            VcsLogFilterObject.fromBranch(shownBranchName),
+            VcsLogFilterObject.fromRoot(repository.root),
+        )
+        withContext(Dispatchers.EDT) {
+            /* Waits for the log to load, selects its main tab and reports a missing log itself. */
+            VcsProjectLog.runInMainLog(project) { logUi -> logUi.filterUi.filters = filters }
+        }
+    }
+
+    private fun remoteNameOfBranch(repository: GitRepository, branchName: String): String =
+        when (val choice = teamCityRemoteChoice(repository, branchName)) {
             is TeamCityRemoteChoice.GitHubSource -> choice.remoteName
             is TeamCityRemoteChoice.MirrorOnly -> choice.remoteName
             TeamCityRemoteChoice.None -> DEFAULT_ORIGIN
         }
 
+    /**
+     * Like [fetchRemoteBranch], but shows the progress and reports a failure to the user.
+     */
+    context(project: Project)
+    private suspend fun fetchRemoteBranchWithProgress(
+        repository: GitRepository,
+        remoteName: String,
+        branchName: String,
+    ): Boolean {
         val isFetched = withBackgroundProgress(project, MyBundle.message("fetching.branch", "$remoteName/$branchName"), cancellable = true) {
             fetchRemoteBranch(repository, remoteName, branchName)
         }
@@ -272,13 +320,8 @@ object Git {
                 "",
                 MyBundle.message("failed.to.fetch", "$remoteName/$branchName"),
             )
-            return
         }
-
-        withContext(Dispatchers.EDT) {
-            GitBrancher.getInstance(project)
-                .checkoutNewBranchStartingFrom(branchName, "$remoteName/$branchName", listOf(repository), null)
-        }
+        return isFetched
     }
 
     /**

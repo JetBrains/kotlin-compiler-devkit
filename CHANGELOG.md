@@ -16,6 +16,7 @@
 - Match pull request titles, too, in the search field of the "Remote Run" tool window.
 - Add "Remove Branches of Merged or Closed Pull Requests" to the toolbar of the "Remote Run" tool window. It lists the
   local branches whose pull request is merged or closed and removes the selected ones.
+- Add "Show in Git Log" to the context menu of a branch in the "Remote Run" tool window.
 
 ## 1.0.155
 - Add the "Remote Run" tool window: launch, follow and stop aggregate TeamCity test runs for local branches, with test

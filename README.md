@@ -171,6 +171,7 @@ The "Remote Run" tool window launches and follows the aggregate TeamCity test ru
 - Branches of your own open `JetBrains/kotlin` pull requests are listed even when they do not exist locally, marked
   "(remote)".
 - Local branches whose pull request is merged or closed can be removed together, after choosing them from a list.
+- "Show in Git Log" in a branch's context menu filters the Git log by that branch.
 - Running builds can be stopped; a new launch offers to stop unfinished runs on the same branch.
 
 See [docs/remote-run.md](docs/remote-run.md) for details.

@@ -283,6 +283,7 @@ private class RemoteRunToolWindowPanel(
                 SafeMergeIcons.SafeMerge,
             ),
             CheckoutBranchAction(),
+            ShowBranchInLogAction(),
             RefreshBranchAction(),
         )
         val runExecutor = DefaultRunExecutor.getRunExecutorInstance()
@@ -902,6 +903,25 @@ private class RemoteRunToolWindowPanel(
             /* GitBrancher runs the Git plugin's own checkout flow: it proposes the smart
                checkout when local changes conflict and reports errors itself. */
             GitBrancher.getInstance(project).checkout(branchName, false, listOf(repository), null)
+        }
+    }
+
+    /* Context menu action: shows the commits of the right-clicked branch in the main tab of the Git log. */
+    private inner class ShowBranchInLogAction : AnAction(
+        MyBundle.message("teamcity.toolwindow.show.branch.in.log.text"),
+        MyBundle.message("teamcity.toolwindow.show.branch.in.log.description"),
+        AllIcons.Vcs.History,
+    ), DumbAware {
+        override fun getActionUpdateThread() = ActionUpdateThread.EDT
+
+        override fun actionPerformed(e: AnActionEvent) {
+            val repository = project.kotlinMonorepoRepository() ?: return
+            val branchName = selectedBranchName() ?: return
+            val modalityState = ModalityState.current()
+
+            navigationScope.launch(modalityState.asContextElement()) {
+                context(project) { Git.showBranchInLog(repository, branchName) }
+            }
         }
     }
 
