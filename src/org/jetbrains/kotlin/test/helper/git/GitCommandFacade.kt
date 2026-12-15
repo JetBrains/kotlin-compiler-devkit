@@ -1,5 +1,6 @@
 ﻿package org.jetbrains.kotlin.test.helper.git
 
+import com.intellij.openapi.application.EDT
 import com.intellij.openapi.diagnostic.logger
 import com.intellij.openapi.progress.coroutineToIndicator
 import com.intellij.openapi.project.Project
@@ -8,6 +9,7 @@ import com.intellij.platform.ide.progress.withBackgroundProgress
 import com.intellij.platform.util.progress.reportProgressScope
 import git4idea.GitNotificationIdsHolder
 import git4idea.GitReference
+import git4idea.branch.GitBrancher
 import git4idea.commands.Git
 import git4idea.commands.GitCommand
 import git4idea.commands.GitLineHandler
@@ -15,9 +17,11 @@ import git4idea.config.GitVcsSettings
 import git4idea.repo.GitRemote
 import git4idea.repo.GitRepository
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.future.await
+import kotlinx.coroutines.withContext
 import org.jetbrains.kotlin.test.helper.MyBundle
 import java.net.URI
 import java.net.http.HttpClient
@@ -30,6 +34,7 @@ object Git {
     private const val GREEN_BRANCH_FETCH_URL = "https://kotl.in/green-dev-kotlin-aggregate"
     const val MAIN_BRANCH = "master"
     const val DEFAULT_ORIGIN = "origin"
+    private const val FETCH_BRANCH_FAILED_NOTIFICATION_ID = "kotlin.compiler.devkit.fetch.branch.failed"
 
     val KOTLIN_MONOREPO_REMOTE = Regex(
         "(ssh://|https://)?(git@)?" +
@@ -229,6 +234,50 @@ object Git {
         val behindCount = if (aheadCount != null) revListCount(repository, "$localRef..$remoteRef") else null
 
         return branchPushState(hasLocalBranch, hasRemoteBranch, aheadCount, behindCount)
+    }
+
+    /**
+     * Fetches [branchName] from the remote [remoteName] into its remote-tracking ref, also when the
+     * checkout is configured to fetch other branches only. Returns whether that ref is known now.
+     */
+    context(project: Project)
+    internal suspend fun fetchRemoteBranch(repository: GitRepository, remoteName: String, branchName: String): Boolean {
+        val refSpec = "+refs/heads/$branchName:refs/remotes/$remoteName/$branchName"
+        if (!performFetch(repository, remoteName, refSpec)) return false
+
+        repository.update()
+        return repository.branches.findRemoteBranch("$remoteName/$branchName") != null
+    }
+
+    /**
+     * Fetches [branchName], which does not exist locally, and checks it out as a new local branch
+     * that tracks the fetched one. Like for every checkout, the Git plugin's own flow reports errors
+     * and proposes the smart checkout when local changes conflict.
+     */
+    context(project: Project)
+    internal suspend fun checkoutRemoteBranch(repository: GitRepository, branchName: String) {
+        val remoteName = when (val choice = teamCityRemoteChoice(repository, branchName)) {
+            is TeamCityRemoteChoice.GitHubSource -> choice.remoteName
+            is TeamCityRemoteChoice.MirrorOnly -> choice.remoteName
+            TeamCityRemoteChoice.None -> DEFAULT_ORIGIN
+        }
+
+        val isFetched = withBackgroundProgress(project, MyBundle.message("fetching.branch", "$remoteName/$branchName"), cancellable = true) {
+            fetchRemoteBranch(repository, remoteName, branchName)
+        }
+        if (!isFetched) {
+            notifyError(
+                FETCH_BRANCH_FAILED_NOTIFICATION_ID,
+                "",
+                MyBundle.message("failed.to.fetch", "$remoteName/$branchName"),
+            )
+            return
+        }
+
+        withContext(Dispatchers.EDT) {
+            GitBrancher.getInstance(project)
+                .checkoutNewBranchStartingFrom(branchName, "$remoteName/$branchName", listOf(repository), null)
+        }
     }
 
     /**

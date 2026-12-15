@@ -70,6 +70,15 @@ internal fun OpenKotlinPullRequestResult.toBranchPullRequestResult(): BranchPull
 }
 
 /**
+ * The head branches of the user's own open pull requests; a failed lookup must never be treated as
+ * having none.
+ */
+internal sealed interface OwnPullRequestBranchesResult {
+    data class Found(val branchNames: Set<String>) : OwnPullRequestBranchesResult
+    data class Failed(val message: String) : OwnPullRequestBranchesResult
+}
+
+/**
  * The pull request a listed branch is shown with.
  */
 internal sealed interface BranchPullRequest {

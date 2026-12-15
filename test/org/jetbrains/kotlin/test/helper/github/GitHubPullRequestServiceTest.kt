@@ -25,6 +25,7 @@ class GitHubPullRequestServiceTest : BasePlatformTestCase() {
         serviceScope = scope
         return GitHubPullRequestService(project, scope).apply {
             findCodeOwnersReview = { CodeOwnersReviewResult.Failed("No review in this test") }
+            findOwnPullRequestBranches = { OwnPullRequestBranchesResult.Found(emptySet()) }
         }
     }
 
@@ -353,5 +354,99 @@ class GitHubPullRequestServiceTest : BasePlatformTestCase() {
             mapOf("feature/kt-123456" to BranchPullRequest.Merged(mergedPullRequest)),
             service.pullRequests(),
         )
+    }
+
+    fun testASlowLookupDoesNotHoldBackTheOtherBranches() {
+        val service = service()
+        val slowLookupMayFinish = CompletableDeferred<Unit>()
+        service.findBranchPullRequest = { branchName ->
+            if (branchName == "slow") slowLookupMayFinish.await()
+            BranchPullRequestResult.Open(openPullRequest(if (branchName == "slow") 1 else 2))
+        }
+        var changeCount = 0
+        pullRequestConnection().subscribe(
+            GitHubPullRequestService.PULL_REQUESTS_CHANGED_TOPIC,
+            PullRequestsListener { changeCount++ },
+        )
+
+        service.requestRefresh(listOf("slow", "fast"))
+        assertEquals(setOf("fast"), service.pullRequests().keys)
+        assertEquals(1, changeCount)
+
+        slowLookupMayFinish.complete(Unit)
+        assertEquals(setOf("slow", "fast"), service.pullRequests().keys)
+        assertEquals(2, changeCount)
+    }
+
+    fun testLimitsTheNumberOfParallelLookups() {
+        val service = service()
+        val lookupsMayFinish = CompletableDeferred<Unit>()
+        val requestedBranches = mutableListOf<String>()
+        service.findBranchPullRequest = { branchName ->
+            requestedBranches += branchName
+            lookupsMayFinish.await()
+            BranchPullRequestResult.NotFound
+        }
+        val branchNames = List(MAX_PARALLEL_BRANCH_LOOKUPS * 2) { index -> "branch-$index" }
+
+        service.requestRefresh(branchNames)
+        assertEquals(MAX_PARALLEL_BRANCH_LOOKUPS, requestedBranches.size)
+
+        lookupsMayFinish.complete(Unit)
+        assertEquals(branchNames.toSet(), requestedBranches.toSet())
+        assertEquals(branchNames.size, requestedBranches.size)
+    }
+
+    fun testKeepsBranchesThatAreNoLongerRequestedUntilTheRefreshIsDone() {
+        val service = service()
+        service.findBranchPullRequest = { BranchPullRequestResult.Open(openPullRequest(42)) }
+        service.requestRefresh(listOf("gone", "kept"))
+
+        service.minimumRefreshInterval = Duration.ZERO
+        val lookupMayFinish = CompletableDeferred<Unit>()
+        service.findBranchPullRequest = {
+            lookupMayFinish.await()
+            BranchPullRequestResult.Open(openPullRequest(42))
+        }
+        service.requestRefresh(listOf("kept"))
+        assertEquals(setOf("gone", "kept"), service.pullRequests().keys)
+
+        lookupMayFinish.complete(Unit)
+        assertEquals(setOf("kept"), service.pullRequests().keys)
+    }
+
+    fun testResolvesTheUsersOwnPullRequestBranchesOnce() {
+        val service = service()
+        val requestedBranches = mutableListOf<String>()
+        service.findOwnPullRequestBranches = { OwnPullRequestBranchesResult.Found(setOf("local", "remote-only")) }
+        service.findBranchPullRequest = { branchName ->
+            requestedBranches += branchName
+            BranchPullRequestResult.Open(openPullRequest(42))
+        }
+
+        service.requestRefresh(listOf("local"))
+
+        assertEquals(listOf("local", "remote-only"), requestedBranches.sorted())
+        assertEquals(setOf("local", "remote-only"), service.ownPullRequestBranches())
+        assertEquals(setOf("local", "remote-only"), service.pullRequests().keys)
+    }
+
+    fun testKeepsTheUsersOwnBranchesOnlyWhenFindingThemFails() {
+        val service = service()
+        var ownBranches: OwnPullRequestBranchesResult = OwnPullRequestBranchesResult.Found(setOf("remote-only"))
+        service.findOwnPullRequestBranches = { ownBranches }
+        service.findBranchPullRequest = { BranchPullRequestResult.Open(openPullRequest(42)) }
+        service.requestRefresh(emptyList())
+
+        service.minimumRefreshInterval = Duration.ZERO
+        ownBranches = OwnPullRequestBranchesResult.Failed("offline")
+        service.requestRefresh(emptyList())
+        assertEquals(setOf("remote-only"), service.ownPullRequestBranches())
+        assertEquals(setOf("remote-only"), service.pullRequests().keys)
+
+        ownBranches = OwnPullRequestBranchesResult.Found(emptySet())
+        service.requestRefresh(emptyList())
+        assertEquals(emptySet<String>(), service.ownPullRequestBranches())
+        assertEquals(emptySet<String>(), service.pullRequests().keys)
     }
 }

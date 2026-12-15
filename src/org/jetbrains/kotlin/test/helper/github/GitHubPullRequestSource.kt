@@ -23,6 +23,14 @@ internal interface GitHubPullRequestSource {
         findOpenPullRequest(branchName).toBranchPullRequestResult()
 
     /**
+     * Finds the head branches of the open `JetBrains/kotlin` pull requests the user authored.
+     * Branches of forks do not count. The result is complete: when any part of the lookup fails,
+     * all of it does.
+     */
+    suspend fun findOwnPullRequestBranches(): OwnPullRequestBranchesResult =
+        OwnPullRequestBranchesResult.Failed("Finding the user's own pull requests is not supported")
+
+    /**
      * Reads the code owners review of [pullRequest] from the "Code Owners" comment of the
      * `kotlin-safemerge` bot. A failed lookup must never be treated as a missing comment.
      */
@@ -61,6 +69,14 @@ internal suspend fun findOpenKotlinPullRequest(branchName: String): OpenKotlinPu
 internal suspend fun findKotlinBranchPullRequest(branchName: String): BranchPullRequestResult =
     GITHUB_PULL_REQUEST_SOURCE_EP.extensionList.firstOrNull()?.findBranchPullRequest(branchName)
         ?: BranchPullRequestResult.Failed("The GitHub integration plugin is not available")
+
+/**
+ * Finds the head branches of the user's own open Kotlin pull requests through the GitHub plugin,
+ * like [findOpenKotlinPullRequest].
+ */
+internal suspend fun findOwnKotlinPullRequestBranches(): OwnPullRequestBranchesResult =
+    GITHUB_PULL_REQUEST_SOURCE_EP.extensionList.firstOrNull()?.findOwnPullRequestBranches()
+        ?: OwnPullRequestBranchesResult.Failed("The GitHub integration plugin is not available")
 
 /**
  * Reads the code owners review of a Kotlin pull request through the GitHub plugin, like

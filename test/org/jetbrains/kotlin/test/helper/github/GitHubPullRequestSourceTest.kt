@@ -63,6 +63,16 @@ class GitHubPullRequestSourceTest : BasePlatformTestCase() {
         )
     }
 
+    fun testOwnPullRequestsUrlSearchesTheOpenKotlinPullRequestsOfTheUser() {
+        val searchUrl = githubOwnPullRequestsSearchUrl("https://api.github.com")
+
+        assertEquals("/search/issues", URI(searchUrl).rawPath)
+        assertEquals(
+            mapOf("q" to "repo:JetBrains/kotlin is:pr is:open author:@me", "per_page" to "100"),
+            queryParameters(searchUrl),
+        )
+    }
+
     fun testPullRequestUrlReadsTheSinglePullRequest() {
         assertEquals(
             "https://api.github.com/repos/JetBrains/kotlin/pulls/42",

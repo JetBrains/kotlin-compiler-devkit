@@ -4,6 +4,11 @@ import com.intellij.openapi.components.service
 import com.intellij.openapi.diagnostic.Logger
 import com.intellij.openapi.project.Project
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import org.jetbrains.plugins.github.GithubIcons
 import org.jetbrains.plugins.github.api.*
 import org.jetbrains.plugins.github.api.data.GithubIssueState
@@ -81,6 +86,53 @@ internal class DefaultGitHubPullRequestSource : GitHubPullRequestSource {
         return branchPullRequestResult(pullRequests, branchName) { number ->
             readOpenPullRequest(connection, number, branchName)
         }
+    }
+
+    /**
+     * The search knows the author but not the head branch of a pull request, so every pull request it
+     * finds is read on its own.
+     */
+    override suspend fun findOwnPullRequestBranches(): OwnPullRequestBranchesResult {
+        val connection = connectToKotlinRepository()
+        if (!connection.isAuthenticated) {
+            return OwnPullRequestBranchesResult.Failed("No GitHub account is configured in the IDE")
+        }
+
+        return try {
+            val searchPage = connection.executor.executeSuspend(
+                RawJsonPageRequest(githubOwnPullRequestsSearchUrl(connection.apiUrl))
+            )
+            val numbers = parsePullRequestSearch(searchPage.body)
+                ?: return OwnPullRequestBranchesResult.Failed("GitHub returned an unreadable or incomplete search result")
+            val pullRequests = readListedPullRequests(connection, numbers)
+                ?: return OwnPullRequestBranchesResult.Failed("GitHub returned an unreadable pull request")
+
+            OwnPullRequestBranchesResult.Found(openPullRequestBranchNames(pullRequests))
+        } catch (exception: CancellationException) {
+            throw exception
+        } catch (exception: Exception) {
+            OwnPullRequestBranchesResult.Failed(exception.message ?: "GitHub API request failed")
+        }
+    }
+
+    /**
+     * Null when any of the pull requests is unreadable.
+     */
+    private suspend fun readListedPullRequests(
+        connection: KotlinRepositoryConnection,
+        numbers: List<Long>,
+    ): List<ListedPullRequest>? = coroutineScope {
+        val pullRequestReads = Semaphore(MAX_PARALLEL_PULL_REQUEST_READS)
+        val pullRequests = numbers.map { number ->
+            async {
+                pullRequestReads.withPermit {
+                    val request = RawJsonPageRequest(githubPullRequestUrl(connection.apiUrl, number))
+                    parseListedPullRequest(connection.executor.executeSuspend(request).body)
+                }
+            }
+        }.awaitAll()
+
+        pullRequests.filterNotNull().takeIf { readable -> readable.size == pullRequests.size }
     }
 
     /**
@@ -216,13 +268,14 @@ internal class DefaultGitHubPullRequestSource : GitHubPullRequestSource {
             GHRepositoryPath(GITHUB_KOTLIN_REPOSITORY_OWNER, GITHUB_KOTLIN_REPOSITORY_NAME),
         )
 
-        return KotlinRepositoryConnection(executor, repository)
+        return KotlinRepositoryConnection(executor, repository, isAuthenticated = account != null && token != null)
     }
 }
 
 private class KotlinRepositoryConnection(
     val executor: GithubApiRequestExecutor,
     val repository: GHRepositoryCoordinates,
+    val isAuthenticated: Boolean,
 ) {
     val apiUrl: String get() = repository.serverPath.toApiUrl()
 }
@@ -273,6 +326,15 @@ internal fun githubBranchPullRequestsUrl(apiUrl: String, branchName: String): St
 }
 
 /**
+ * Searches the open pull requests of the authenticated user, for whom `@me` stands.
+ */
+internal fun githubOwnPullRequestsSearchUrl(apiUrl: String): String {
+    val query = "repo:$GITHUB_KOTLIN_REPOSITORY is:pr is:open author:@me"
+    val encodedQuery = URLEncoder.encode(query, Charsets.UTF_8)
+    return "$apiUrl/search/issues?q=$encodedQuery&per_page=$PULL_REQUESTS_PER_PAGE"
+}
+
+/**
  * Pull requests are issues for GitHub's REST API, so their conversation comments are issue comments.
  */
 internal fun githubIssueCommentsUrl(apiUrl: String, pullRequestNumber: Long): String =
@@ -298,6 +360,7 @@ internal fun GHPullRequest?.toOpenKotlinPullRequestResult(branchName: String): O
 }
 
 private const val PULL_REQUESTS_PER_PAGE = 100
+private const val MAX_PARALLEL_PULL_REQUEST_READS = 4
 private const val COMMENTS_PER_PAGE = 100
 private const val MAX_COMMENT_PAGES = 3
 private val gitCommitShaPattern = Regex("""[0-9a-fA-F]{40}""")

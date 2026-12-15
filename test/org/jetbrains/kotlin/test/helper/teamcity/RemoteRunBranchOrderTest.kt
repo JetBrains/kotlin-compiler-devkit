@@ -1,5 +1,8 @@
 package org.jetbrains.kotlin.test.helper.teamcity
 
+import org.jetbrains.kotlin.test.helper.github.BranchPullRequest
+import org.jetbrains.kotlin.test.helper.github.MergedKotlinPullRequest
+import org.jetbrains.kotlin.test.helper.github.OpenKotlinPullRequest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -81,6 +84,43 @@ class RemoteRunBranchOrderTest {
         )
 
         assertEquals(listOf("feature"), orderedBranches)
+    }
+
+    @Test
+    fun placesRemotePullRequestBranchesAfterTheLocalOnesUnlessTheyHaveRuns() {
+        val orderedBranches = orderRemoteRunBranchNames(
+            currentBranchName = "current",
+            localBranchNames = listOf("current", "z-local"),
+            builds = listOf(rememberedBuild("remote-with-run", 10)),
+            pendingLaunchBranchName = null,
+            remotePullRequestBranchNames = listOf("remote-with-run", "b-remote", MASTER_BRANCH_NAME, "a-remote"),
+        )
+
+        assertEquals(listOf("current", "remote-with-run", "z-local", "a-remote", "b-remote"), orderedBranches)
+    }
+
+    @Test
+    fun onlyNonlocalBranchesWithAnOpenPullRequestAreRemotePullRequestBranches() {
+        val openPullRequest = BranchPullRequest.Open(
+            OpenKotlinPullRequest("https://github.com/JetBrains/kotlin/pull/42", "0".repeat(40), number = 42),
+            codeOwnersReview = null,
+        )
+        val mergedPullRequest = BranchPullRequest.Merged(
+            MergedKotlinPullRequest("https://github.com/JetBrains/kotlin/pull/41", number = 41, baseBranchName = "master")
+        )
+
+        val branchNames = remotePullRequestBranchNames(
+            ownPullRequestBranchNames = setOf("local", "open", "merged", "unresolved"),
+            localBranchNames = listOf("local"),
+            pullRequestsByBranch = mapOf(
+                "local" to openPullRequest,
+                "open" to openPullRequest,
+                "merged" to mergedPullRequest,
+                "not-own" to openPullRequest,
+            ),
+        )
+
+        assertEquals(listOf("open"), branchNames)
     }
 
     private fun rememberedBuild(branchName: String, launchTimestamp: Long) =

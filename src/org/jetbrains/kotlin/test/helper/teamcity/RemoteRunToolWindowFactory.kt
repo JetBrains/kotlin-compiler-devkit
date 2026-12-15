@@ -45,6 +45,7 @@ import git4idea.repo.GitRepositoryChangeListener
 import kotlinx.coroutines.*
 import org.jetbrains.kotlin.test.helper.MyBundle
 import org.jetbrains.kotlin.test.helper.executor.RunAndApplyDiffsExecutor
+import org.jetbrains.kotlin.test.helper.git.Git
 import org.jetbrains.kotlin.test.helper.git.currentBranchName
 import org.jetbrains.kotlin.test.helper.git.kotlinMonorepoRepository
 import org.jetbrains.kotlin.test.helper.github.*
@@ -102,11 +103,13 @@ class RemoteRunToolWindowFactory : ToolWindowFactory, DumbAware {
 /**
  * One branch group in the tree.
  *
+ * @property isRemoteOnly whether the branch is listed only for the user's own pull request and does not exist locally.
  * @property pullRequest the open or merged pull request of the branch.
  */
 private class BranchNode(
     val branchName: String,
     val isCurrent: Boolean,
+    val isRemoteOnly: Boolean,
     val pullRequest: BranchPullRequest?,
     val reviewBadge: RemoteRunReviewBadge?,
 ) : DefaultMutableTreeNode(branchName) {
@@ -163,13 +166,15 @@ private data class TreeContent(
     val builds: List<RememberedTeamCityBuild>,
     val failedTests: Map<String, FailedTestsResult>,
     val pullRequestsByBranch: Map<String, BranchPullRequest>,
+    val remotePullRequestBranchNames: List<String>,
     val filterText: String,
 )
 
 /**
  * The Remote Run tool window body: all local branches and their TeamCity builds grouped by branch —
  * remembered launches plus the aggregate builds fetched for the branches — with the currently checked
- * out branch pinned first and branches with runs ordered by their latest run.
+ * out branch pinned first and branches with runs ordered by their latest run. Branches of the user's
+ * own open pull requests that do not exist locally come last.
  *
  * Build statuses come from [TeamCityBuildStatusService]'s cache, which polls only while this
  * tool window is visible; status changes merely repaint the tree, structure changes rebuild it.
@@ -503,19 +508,27 @@ private class RemoteRunToolWindowPanel(
     private fun rebuildTreeModel() {
         val repository = project.kotlinMonorepoRepository()
         val statusService = TeamCityBuildStatusService.getInstance(project)
+        val pullRequestService = GitHubPullRequestService.getInstance(project)
         val builds = mergeRememberedAndFetchedBuilds(
             remembered = RememberedTeamCityBuildStore.getInstance(project).builds(),
             fetched = statusService.fetchedBranchBuilds(),
         )
+        val localBranchNames = repository?.branches?.localBranches?.map { branch -> branch.name }.orEmpty()
+        val pullRequestsByBranch = pullRequestService.pullRequests()
         val content = TreeContent(
             currentBranchName = repository?.currentBranch?.name,
-            localBranchNames = repository?.branches?.localBranches?.map { branch -> branch.name }.orEmpty(),
+            localBranchNames = localBranchNames,
             launchProgress = TeamCityTestLaunchService.getInstance(project).launchProgress,
             builds = builds,
             failedTests = builds.mapNotNull { build ->
                 statusService.failedTests(build.buildId)?.let { failedTests -> build.buildId to failedTests }
             }.toMap(),
-            pullRequestsByBranch = GitHubPullRequestService.getInstance(project).pullRequests(),
+            pullRequestsByBranch = pullRequestsByBranch,
+            remotePullRequestBranchNames = remotePullRequestBranchNames(
+                ownPullRequestBranchNames = pullRequestService.ownPullRequestBranches(),
+                localBranchNames = localBranchNames,
+                pullRequestsByBranch = pullRequestsByBranch,
+            ),
             filterText = searchField.text,
         )
         if (content == shownContent) return
@@ -645,6 +658,7 @@ private class RemoteRunToolWindowPanel(
             localBranchNames = content.localBranchNames,
             builds = content.builds,
             pendingLaunchBranchName = launchProgress?.branchName,
+            remotePullRequestBranchNames = content.remotePullRequestBranchNames,
         ).let { branchNames -> filterRemoteRunBranchNames(branchNames, content.filterText) }
 
         val root = DefaultMutableTreeNode("Remote Run")
@@ -653,6 +667,7 @@ private class RemoteRunToolWindowPanel(
             val branchNode = BranchNode(
                 branchName,
                 isCurrent = branchName == currentBranchName,
+                isRemoteOnly = branchName in content.remotePullRequestBranchNames,
                 pullRequest = branchPullRequest,
                 reviewBadge = branchPullRequest?.let(::pullRequestReviewBadge),
             )
@@ -834,6 +849,14 @@ private class RemoteRunToolWindowPanel(
         override fun actionPerformed(e: AnActionEvent) {
             val repository = project.kotlinMonorepoRepository() ?: return
             val branchName = selectedBranchName() ?: return
+
+            if (repository.branches.findLocalBranch(branchName) == null) {
+                val modalityState = ModalityState.current()
+                navigationScope.launch(modalityState.asContextElement()) {
+                    context(project) { Git.checkoutRemoteBranch(repository, branchName) }
+                }
+                return
+            }
 
             /* GitBrancher runs the Git plugin's own checkout flow: it proposes the smart
                checkout when local changes conflict and reports errors itself. */
@@ -1195,6 +1218,12 @@ private class RemoteRunToolWindowPanel(
                             SimpleTextAttributes.REGULAR_BOLD_ATTRIBUTES,
                         )
                     }
+                    if (value.isRemoteOnly) {
+                        append(
+                            " " + MyBundle.message("teamcity.remote.branch.marker"),
+                            SimpleTextAttributes.GRAYED_ATTRIBUTES,
+                        )
+                    }
                     val pullRequestLine = when (value.pullRequest) {
                         is BranchPullRequest.Open ->
                             MyBundle.message("teamcity.window.branch.pull.request.tooltip") + "\n"
@@ -1204,7 +1233,12 @@ private class RemoteRunToolWindowPanel(
 
                         null -> ""
                     }
-                    toolTipText = pullRequestLine + MyBundle.message("teamcity.window.branch.tooltip")
+                    val remoteLine = if (value.isRemoteOnly) {
+                        MyBundle.message("teamcity.window.branch.remote.tooltip") + "\n"
+                    } else {
+                        ""
+                    }
+                    toolTipText = pullRequestLine + remoteLine + MyBundle.message("teamcity.window.branch.tooltip")
                 }
 
                 is BuildNode -> {
@@ -1584,6 +1618,7 @@ internal fun orderRemoteRunBranchNames(
     localBranchNames: List<String>,
     builds: List<RememberedTeamCityBuild>,
     pendingLaunchBranchName: String?,
+    remotePullRequestBranchNames: List<String> = emptyList(),
 ): List<String> {
     val latestBuildTimestampByBranch = builds.groupBy { build -> build.branchName }
         .mapValues { (_, branchBuilds) -> branchBuilds.maxOf { build -> build.launchTimestamp } }
@@ -1610,8 +1645,21 @@ internal fun orderRemoteRunBranchNames(
         currentBranchName?.let(::add)
         addAll(branchesWithBuilds)
         addAll(otherLocalBranches)
-    }.filterNot { branchName -> branchName == MASTER_BRANCH_NAME }
+        addAll(remotePullRequestBranchNames.sorted())
+    }.distinct().filterNot { branchName -> branchName == MASTER_BRANCH_NAME }
 }
+
+/**
+ * The branches listed only because the user has an open pull request for them: they do not exist
+ * locally. A branch whose pull request is not resolved yet, or not unambiguously, is left out.
+ */
+internal fun remotePullRequestBranchNames(
+    ownPullRequestBranchNames: Set<String>,
+    localBranchNames: List<String>,
+    pullRequestsByBranch: Map<String, BranchPullRequest>,
+): List<String> = (ownPullRequestBranchNames - localBranchNames.toSet())
+    .filter { branchName -> pullRequestsByBranch[branchName] is BranchPullRequest.Open }
+    .sorted()
 
 /**
  * The builds the tree shows: the remembered launches plus the fetched branch builds.

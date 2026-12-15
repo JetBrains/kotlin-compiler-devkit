@@ -57,6 +57,49 @@ class GitHubPullRequestListingTest {
     }
 
     @Test
+    fun readsASinglePullRequestLikeAListedOne() {
+        assertEquals(listedPullRequests(pullRequest(42)).single(), parseListedPullRequest(pullRequest(42)))
+        assertNull(parseListedPullRequest("not json"))
+        assertNull(parseListedPullRequest("""{"message": "Not Found"}"""))
+    }
+
+    @Test
+    fun readsTheNumbersOfACompleteSearchResult() {
+        assertEquals(
+            listOf(42L, 41L),
+            parsePullRequestSearch(
+                """{"total_count": 2, "incomplete_results": false, "items": [{"number": 42}, {"number": 41}]}"""
+            ),
+        )
+        assertEquals(
+            emptyList(),
+            parsePullRequestSearch("""{"total_count": 0, "incomplete_results": false, "items": []}"""),
+        )
+    }
+
+    @Test
+    fun anIncompleteOrMalformedSearchResultIsUnreadable() {
+        assertNull(parsePullRequestSearch("not json"))
+        assertNull(parsePullRequestSearch("""{"message": "Validation Failed"}"""))
+        assertNull(parsePullRequestSearch("""{"incomplete_results": true, "items": [{"number": 42}]}"""))
+        assertNull(parsePullRequestSearch("""{"incomplete_results": false}"""))
+        assertNull(parsePullRequestSearch("""{"incomplete_results": false, "items": [{"title": "No number"}]}"""))
+    }
+
+    @Test
+    fun onlyOpenPullRequestsWithinTheKotlinRepositoryHaveAnOwnBranch() {
+        val pullRequests = listedPullRequests(
+            pullRequest(1, headRefName = "open"),
+            pullRequest(2, headRefName = "closed", state = "closed"),
+            pullRequest(3, headRefName = "fork", headRepository = "someone/kotlin"),
+            pullRequest(4, headRefName = "deleted-fork", headRepository = null),
+            pullRequest(5, headRefName = "into-fork", baseRepository = "someone/kotlin"),
+        )
+
+        assertEquals(setOf("open"), openPullRequestBranchNames(pullRequests))
+    }
+
+    @Test
     fun theOnlyOpenPullRequestIsResolvedByReadingIt() = runBlocking {
         val openPullRequest = OpenKotlinPullRequest(kotlinPullRequestUrl(42), HEAD_SHA, number = 42)
         val readNumbers = mutableListOf<Long>()

@@ -18,7 +18,9 @@ follows it until it finishes. It is the same run a GitHub `/dry-run` comment or 
 - **Launch: Aggregate (master)** (toolbar) always runs the checked out branch. Right-click a branch to run another one
   or to use **Launch: Safe Merge Dry Run (Rebase)**.
 - All local branches are listed: the current branch first, then branches by their latest run, then the rest by name.
-  The search field filters them like the Git branches popup.
+  Branches of your own open `JetBrains/kotlin` pull requests that do not exist locally follow at the end, marked
+  "(remote)"; this needs a GitHub account configured in the IDE. The search field filters them like the Git branches
+  popup.
 - Branches start collapsed. Use **Expand All Branches** or **Collapse All Branches** in the toolbar to change the
   currently displayed branch rows; these controls do not expand or collapse build and failed-test rows. Individual
   branch expansion choices are retained across refreshes and filtering for the tool window session.
@@ -45,7 +47,8 @@ follows it until it finishes. It is the same run a GitHub `/dry-run` comment or 
   muted tests are included. The run uses the same Gradle command as the `testGlobally` Run Anything action.
 - The branch context menu offers **Launch: Aggregate (master)** and **Launch: Safe Merge Dry Run (Rebase)** for the branch,
   "Checkout Branch", which checks the branch out in the current repository through the Git plugin's checkout flow
-  (hidden for the checked out branch), and "Refresh Branch", which fetches its aggregate builds and safe merges on
+  (hidden for the checked out branch; a branch that does not exist locally is fetched first and checked out as a new
+  local branch tracking it), and "Refresh Branch", which fetches its aggregate builds and safe merges on
   demand; branches outside the recently checked out ones are fetched only that way. Branches with unfinished
   launched safe merges keep being refreshed automatically.
 - A branch with an open or merged pull request in `JetBrains/kotlin` shows the GitHub logo to the right of its name; its
@@ -89,15 +92,15 @@ GitHub code lives in `src/org/jetbrains/kotlin/test/helper/github`.
 | `RemoteRunToolWindowFactory.kt` | Tool window UI: tree, search field, renderer, toolbar and context menu actions |
 | `TeamCityTestLaunchService.kt` | Launch and stop flow: checks, dialogs, progress, CLI calls |
 | `TeamCityCli.kt` | Command lines and output parsing for the `teamcity` CLI |
-| `GitCommandFacade.kt` | Picks the TeamCity remote, computes the branch push state, reads the recently checked out branches |
+| `GitCommandFacade.kt` | Picks the TeamCity remote, computes the branch push state, reads the recently checked out branches, fetches and checks out remote-only branches |
 | `RememberedTeamCityBuild.kt` | Persists launched builds per project |
 | `TeamCityBuildStatusService.kt` | Polls build statuses and failed tests; fetches branch builds and safe merges per round and on demand |
 | `TeamCityBranchBuilds.kt` | Fetches the aggregate builds and safe merges of the requested branches, and the build queue |
 | `TeamCityBuildStatus.kt`, `FailedTests.kt` | REST URLs, JSON parsing, status icons |
 | `GitHubPullRequests.kt` | Model of a branch's open or merged Kotlin pull request and of the strict resolution results |
 | `GitHubPullRequestSource.kt`, `DefaultGitHubPullRequestSource.kt` | Resolve a branch's open — or merged — Kotlin pull request through the GitHub plugin's API machinery (`githubPullRequestSource` extension point; the implementation loads only with the GitHub plugin) |
-| `GitHubPullRequestListing.kt` | Reads GitHub's listing of a branch's pull requests and picks the open or the merged one |
-| `GitHubPullRequestService.kt` | Caches the open pull request and its code owners review, or else the merged pull request, of each listed branch, resolved per branch and throttled |
+| `GitHubPullRequestListing.kt` | Reads GitHub's listing of a branch's pull requests and picks the open or the merged one; reads the search for the user's own pull requests |
+| `GitHubPullRequestService.kt` | Caches the open pull request and its code owners review, or else the merged pull request, of each listed branch, resolved in parallel per branch and throttled; finds the branches of the user's own pull requests |
 | `CodeOwnersReview.kt` | Finds and parses the `kotlin-safemerge` bot's "Code Owners" comment; the review status precedence |
 | `CodeOwnersReviewBadge.kt` | Icon and tooltip of the code owners review, or of the merge, next to the pull request badge |
 | `SafeMergeBotCommands.kt`, `SafeMergeBotCommandService.kt` | Which bot commands a branch offers; comments them on its pull request through the GitHub CLI |
@@ -105,7 +108,8 @@ GitHub code lives in `src/org/jetbrains/kotlin/test/helper/github`.
 ### Launching
 
 1. The branch is checked against the GitHub `JetBrains/kotlin` remote, using the remote-tracking refs from the last
-   fetch. Unpushed commits ask to push first; diverged, missing or detached branches are refused.
+   fetch; a branch that is neither known locally nor on the remote is fetched first. Unpushed commits ask to push
+   first; diverged, missing or detached branches are refused.
 2. If the branch already has unfinished builds, the user is asked to stop them (default), keep them or cancel.
 3. The CLI checks the login (`teamcity auth status`) and, if needed, runs `teamcity auth login` in a Run console.
 4. `teamcity run start Kotlin_KotlinDev_AggregateTrigger --branch <branch> --no-push --json --no-input` runs in a
@@ -125,8 +129,9 @@ branch refresh.
 ### Pull request indicator
 
 `GitHubPullRequestService` resolves the pull request of every branch listed in the tree, throttled to
-once a minute and never twice in parallel; the resolution happens when the tool window becomes visible and on
-both refresh actions. All GitHub requests go through the GitHub plugin's API machinery and authenticate with
+one refresh a minute and never two refreshes in parallel; a refresh happens when the tool window becomes visible and on
+both refresh actions. A refresh resolves up to 6 branches at the same time and shows the result of each one as soon as
+it is known. All GitHub requests go through the GitHub plugin's API machinery and authenticate with
 the GitHub account configured in the IDE — GitHub's GraphQL API, from which the plugin reads the pull request
 details, effectively requires it, because its unauthenticated per-IP quota is exhausted almost everywhere
 (e.g. behind a company network). Without an account, every lookup fails and the indicator keeps its previous
@@ -144,6 +149,12 @@ state. A branch's lookup first lists the pull requests with the branch as head i
 A failed or unreadable lookup keeps the branch's previously resolved pull request and only logs. This cache is
 separate from the strict pull-request resolution of the safe-merge launch, which pins a fresh head SHA before
 starting anything: it lists only the open pull requests and reads the one it finds the same way.
+
+Every refresh also searches the user's own open pull requests (GitHub's REST `search/issues` with `author:@me`, at most
+100). The search does not tell their branches, so each pull request found is read on its own; those from or into other
+repositories than `JetBrains/kotlin` do not count. Branches found this way that are not local are resolved like the local
+ones and listed while their pull request is open. If the search or any of these reads fails, the branches found before
+stay listed.
 
 ### Code owners review
 

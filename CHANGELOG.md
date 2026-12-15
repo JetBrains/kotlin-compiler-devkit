@@ -8,6 +8,9 @@
   `kotlin.compiler.devkit.project.view.nest.test.data.variants` registry key. It applies to the directories under the
   configured test data files and follows the "File Nesting" option of the Project View.
   "Select in Project View" and autoscroll from source select the main file for a variant nested under a Kotlin file.
+- List the branches of your own open `JetBrains/kotlin` pull requests in the "Remote Run" tool window even when they do
+  not exist locally, marked "(remote)". "Checkout Branch" and the launch actions fetch such a branch first.
+- Resolve the pull requests in the "Remote Run" tool window in parallel and show each one as soon as it is known.
 
 ## 1.0.155
 - Add the "Remote Run" tool window: launch, follow and stop aggregate TeamCity test runs for local branches, with test

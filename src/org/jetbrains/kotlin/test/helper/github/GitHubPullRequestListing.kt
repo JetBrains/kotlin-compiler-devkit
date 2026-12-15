@@ -34,27 +34,68 @@ internal fun parsePullRequestListing(json: String): List<ListedPullRequest>? {
         null
     } ?: return null
 
-    return elements.map { element ->
-        val pullRequest = element as? JsonObject ?: return null
-        val head = pullRequest["head"] as? JsonObject
-        val base = pullRequest["base"] as? JsonObject
-
-        ListedPullRequest(
-            number = pullRequest.longOrNull("number") ?: return null,
-            url = pullRequest.stringOrNull("html_url"),
-            isOpen = when (pullRequest.stringOrNull("state")) {
-                "open" -> true
-                "closed" -> false
-                else -> return null
-            },
-            isMerged = pullRequest.stringOrNull("merged_at") != null,
-            headRefName = head?.stringOrNull("ref"),
-            headRepository = head?.repositoryName(),
-            baseRefName = base?.stringOrNull("ref"),
-            baseRepository = base?.repositoryName(),
-        )
-    }
+    return elements.map { element -> listedPullRequestOf(element as? JsonObject ?: return null) ?: return null }
 }
+
+/**
+ * Reads the single pull request of `GET /repos/{owner}/{repo}/pulls/{number}`, as strictly as
+ * [parsePullRequestListing].
+ */
+internal fun parseListedPullRequest(json: String): ListedPullRequest? =
+    parseJsonObjectOrNull(json)?.let(::listedPullRequestOf)
+
+/**
+ * Reads the numbers of the pull requests that `GET /search/issues` found; the search tells neither
+ * their head branch nor their head repository. Null unless the result is readable and complete:
+ * GitHub returns only a part of the matches when the search times out.
+ */
+internal fun parsePullRequestSearch(json: String): List<Long>? {
+    val root = parseJsonObjectOrNull(json) ?: return null
+    if ((root["incomplete_results"] as? JsonPrimitive)?.content != "false") return null
+    val items = root["items"] as? JsonArray ?: return null
+
+    return items.map { item -> (item as? JsonObject)?.longOrNull("number") ?: return null }
+}
+
+/**
+ * The head branches of the open ones among [pullRequests]. Only pull requests whose head and base
+ * repository are both `JetBrains/kotlin` count: TeamCity does not build the branches of forks.
+ */
+internal fun openPullRequestBranchNames(pullRequests: List<ListedPullRequest>): Set<String> =
+    pullRequests
+        .filter { pullRequest ->
+            pullRequest.isOpen &&
+                pullRequest.headRepository == GITHUB_KOTLIN_REPOSITORY &&
+                pullRequest.baseRepository == GITHUB_KOTLIN_REPOSITORY
+        }
+        .mapNotNullTo(mutableSetOf()) { pullRequest -> pullRequest.headRefName }
+
+private fun listedPullRequestOf(pullRequest: JsonObject): ListedPullRequest? {
+    val head = pullRequest["head"] as? JsonObject
+    val base = pullRequest["base"] as? JsonObject
+
+    return ListedPullRequest(
+        number = pullRequest.longOrNull("number") ?: return null,
+        url = pullRequest.stringOrNull("html_url"),
+        isOpen = when (pullRequest.stringOrNull("state")) {
+            "open" -> true
+            "closed" -> false
+            else -> return null
+        },
+        isMerged = pullRequest.stringOrNull("merged_at") != null,
+        headRefName = head?.stringOrNull("ref"),
+        headRepository = head?.repositoryName(),
+        baseRefName = base?.stringOrNull("ref"),
+        baseRepository = base?.repositoryName(),
+    )
+}
+
+private fun parseJsonObjectOrNull(json: String): JsonObject? =
+    try {
+        Json.parseToJsonElement(json) as? JsonObject
+    } catch (_: SerializationException) {
+        null
+    }
 
 /**
  * Resolves a branch from the listing of the pull requests with the branch as head. Its only open

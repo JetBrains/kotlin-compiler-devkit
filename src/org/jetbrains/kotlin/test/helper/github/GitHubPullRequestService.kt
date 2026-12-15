@@ -7,7 +7,11 @@ import com.intellij.openapi.project.Project
 import com.intellij.util.messages.Topic
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 
@@ -16,17 +20,24 @@ internal fun interface PullRequestsListener {
 }
 
 /**
+ * How many branches a refresh resolves at the same time: GitHub rejects bursts of too many requests.
+ */
+internal const val MAX_PARALLEL_BRANCH_LOOKUPS: Int = 6
+
+/**
  * Caches the pull request of every listed branch — its open JetBrains/kotlin pull request with the
  * code owners review or, without one, its merged pull request — for the Remote Run tree's GitHub
  * indicators and its "Open Pull Request" action.
  *
  * [requestRefresh] resolves each requested branch through the GitHub plugin, at most once per
- * [minimumRefreshInterval], and reads the code owners review of every open pull request it finds. A
+ * [minimumRefreshInterval], and reads the code owners review of every open pull request it finds. It
+ * also resolves the branches of the user's own open pull requests, which need not exist locally. A
  * branch whose lookup fails keeps its previously resolved pull request and review, and a review
  * that cannot be read keeps the previous one of the same pull request; failures only log: the
  * indicators are best effort, unlike the strict pull-request resolution the safe-merge launch
- * performs. A changed map is published on [PULL_REQUESTS_CHANGED_TOPIC]; everything lives in
- * memory only.
+ * performs. Branches are resolved in parallel and every change is published on
+ * [PULL_REQUESTS_CHANGED_TOPIC] right away, without waiting for the other branches; everything
+ * lives in memory only.
  */
 @Service(Service.Level.PROJECT)
 internal class GitHubPullRequestService(private val project: Project, private val scope: CoroutineScope) {
@@ -40,10 +51,20 @@ internal class GitHubPullRequestService(private val project: Project, private va
     }
 
     /**
-     * Replaced as a whole, so a pull request is never read together with the review of another one.
+     * @property pullRequestsByBranch the open or merged pull request of every branch that has one.
+     * @property ownBranchNames the head branches of the user's own open pull requests.
+     */
+    private data class State(
+        val pullRequestsByBranch: Map<String, BranchPullRequest> = emptyMap(),
+        val ownBranchNames: Set<String> = emptySet(),
+    )
+
+    /**
+     * Replaced as a whole, so a pull request is never read together with the review of another one;
+     * written only by [updateState].
      */
     @Volatile
-    private var pullRequestsByBranch: Map<String, BranchPullRequest> = emptyMap()
+    private var state = State()
 
     /**
      * Guarded by `this`, like [lastRefreshAtMillis]; a refresh that is already running makes
@@ -66,26 +87,37 @@ internal class GitHubPullRequestService(private val project: Project, private va
         ::findKotlinCodeOwnersReview
 
     /**
+     * Replaced in tests to avoid network access.
+     */
+    internal var findOwnPullRequestBranches: suspend () -> OwnPullRequestBranchesResult =
+        ::findOwnKotlinPullRequestBranches
+
+    /**
      * Replaced in tests to fetch on every request.
      */
     @Volatile
     internal var minimumRefreshInterval: Duration = 1.minutes
 
     fun pullRequest(branchName: String): OpenKotlinPullRequest? =
-        (pullRequestsByBranch[branchName] as? BranchPullRequest.Open)?.pullRequest
+        (pullRequests()[branchName] as? BranchPullRequest.Open)?.pullRequest
 
     fun codeOwnersReview(branchName: String): CodeOwnersReview? =
-        (pullRequestsByBranch[branchName] as? BranchPullRequest.Open)?.codeOwnersReview
+        (pullRequests()[branchName] as? BranchPullRequest.Open)?.codeOwnersReview
 
     /**
      * The pull request of every branch that has an open or a merged one.
      */
-    fun pullRequests(): Map<String, BranchPullRequest> = pullRequestsByBranch
+    fun pullRequests(): Map<String, BranchPullRequest> = state.pullRequestsByBranch
 
     /**
-     * Resolves the pull request of every branch in [branchNames] unless a refresh is already
-     * running or the last one started less than [minimumRefreshInterval] ago. Failed lookups
-     * keep the previous pull requests.
+     * The head branches of the user's own open pull requests, whether they exist locally or not.
+     */
+    fun ownPullRequestBranches(): Set<String> = state.ownBranchNames
+
+    /**
+     * Resolves the pull request of every branch in [branchNames] and of the user's own pull request
+     * branches unless a refresh is already running or the last one started less than
+     * [minimumRefreshInterval] ago. Failed lookups keep the previous pull requests.
      */
     @Synchronized
     fun requestRefresh(branchNames: Collection<String>) {
@@ -97,38 +129,93 @@ internal class GitHubPullRequestService(private val project: Project, private va
     }
 
     private suspend fun refreshOnce(branchNames: List<String>) {
-        val previous = pullRequestsByBranch
-        val fetched = mutableMapOf<String, BranchPullRequest>()
-        for (branchName in branchNames) {
-            fetched[branchName] = when (val result = findBranchPullRequest(branchName)) {
-                is BranchPullRequestResult.Open -> BranchPullRequest.Open(
-                    result.pullRequest,
-                    readCodeOwnersReview(result.pullRequest, previous[branchName]),
-                )
+        val branchLookups = Semaphore(MAX_PARALLEL_BRANCH_LOOKUPS)
 
-                is BranchPullRequestResult.Merged -> BranchPullRequest.Merged(result.pullRequest)
+        val resolvedBranchNames = coroutineScope {
+            fun launchLookups(names: Collection<String>) = names.forEach { branchName ->
+                launch { branchLookups.withPermit { refreshBranch(branchName) } }
+            }
 
-                BranchPullRequestResult.NotFound,
-                BranchPullRequestResult.Ambiguous,
-                -> continue
+            val ownBranchNamesDeferred = async { resolveOwnBranchNames() }
+            launchLookups(branchNames)
 
-                /* An indeterminate outcome keeps the previous pull request, like a failed lookup. */
-                is BranchPullRequestResult.Failed -> {
-                    logger.debug("Unable to resolve the Kotlin pull request for branch $branchName: ${result.message}")
-                    previous[branchName] ?: continue
-                }
+            val ownBranchNames = ownBranchNamesDeferred.await()
+            updateState { state -> state.copy(ownBranchNames = ownBranchNames) }
+            launchLookups(ownBranchNames - branchNames.toSet())
 
-                BranchPullRequestResult.InvalidResponse -> {
-                    logger.debug("GitHub returned an unreadable pull request for branch $branchName")
-                    previous[branchName] ?: continue
-                }
+            branchNames.toSet() + ownBranchNames
+        }
+
+        /* Only now is it certain which of the previous branches are gone. */
+        updateState { state ->
+            state.copy(pullRequestsByBranch = state.pullRequestsByBranch.filterKeys { it in resolvedBranchNames })
+        }
+    }
+
+    private suspend fun resolveOwnBranchNames(): Set<String> =
+        when (val result = findOwnPullRequestBranches()) {
+            is OwnPullRequestBranchesResult.Found -> result.branchNames
+
+            is OwnPullRequestBranchesResult.Failed -> {
+                logger.debug("Unable to find the user's own Kotlin pull requests: ${result.message}")
+                state.ownBranchNames
             }
         }
 
-        if (fetched != previous) {
-            pullRequestsByBranch = fetched
-            project.messageBus.syncPublisher(PULL_REQUESTS_CHANGED_TOPIC).pullRequestsChanged()
+    /**
+     * Resolves one branch and publishes its pull request together with the review, so an open pull
+     * request does not show up without its review status first.
+     */
+    private suspend fun refreshBranch(branchName: String) {
+        val pullRequest = resolvePullRequest(branchName, previous = pullRequests()[branchName])
+
+        updateState { state ->
+            val pullRequestsByBranch = if (pullRequest == null) {
+                state.pullRequestsByBranch - branchName
+            } else {
+                state.pullRequestsByBranch + (branchName to pullRequest)
+            }
+            state.copy(pullRequestsByBranch = pullRequestsByBranch)
         }
+    }
+
+    private suspend fun resolvePullRequest(branchName: String, previous: BranchPullRequest?): BranchPullRequest? =
+        when (val result = findBranchPullRequest(branchName)) {
+            is BranchPullRequestResult.Open -> BranchPullRequest.Open(
+                result.pullRequest,
+                readCodeOwnersReview(result.pullRequest, previous),
+            )
+
+            is BranchPullRequestResult.Merged -> BranchPullRequest.Merged(result.pullRequest)
+
+            BranchPullRequestResult.NotFound,
+            BranchPullRequestResult.Ambiguous,
+            -> null
+
+            /* An indeterminate outcome keeps the previous pull request, like a failed lookup. */
+            is BranchPullRequestResult.Failed -> {
+                logger.debug("Unable to resolve the Kotlin pull request for branch $branchName: ${result.message}")
+                previous
+            }
+
+            BranchPullRequestResult.InvalidResponse -> {
+                logger.debug("GitHub returned an unreadable pull request for branch $branchName")
+                previous
+            }
+        }
+
+    /**
+     * Listeners run synchronously, so they are notified outside the lock.
+     */
+    private fun updateState(transform: (State) -> State) {
+        val changed = synchronized(this) {
+            val previous = state
+            state = transform(previous)
+            state != previous
+        }
+
+        if (!changed || project.isDisposed) return
+        project.messageBus.syncPublisher(PULL_REQUESTS_CHANGED_TOPIC).pullRequestsChanged()
     }
 
     /**

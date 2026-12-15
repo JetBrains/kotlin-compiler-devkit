@@ -469,6 +469,7 @@ internal class TeamCityTestLaunchService(private val project: Project, private v
      * The ask-to-push policy, checked against [remote] (where TeamCity sees the branch):
      * unpushed local commits or a branch missing on the remote ask before pushing;
      * diverged, missing or unreadable branches refuse and never force-push.
+     * A branch unknown so far, e.g. one listed only for its pull request, is fetched first.
      */
     private suspend fun ensureBranchIsPushed(
         repository: GitRepository,
@@ -476,7 +477,12 @@ internal class TeamCityTestLaunchService(private val project: Project, private v
         branchName: String,
         launchSteps: LaunchSteps,
     ): Boolean = with(project) {
-        when (Git.branchPushState(repository, remote, branchName)) {
+        val lastFetchedState = Git.branchPushState(repository, remote, branchName)
+        val isFetchedNow = lastFetchedState == BranchPushState.Missing &&
+            Git.fetchRemoteBranch(repository, remote.name, branchName)
+        val pushState = if (isFetchedNow) Git.branchPushState(repository, remote, branchName) else lastFetchedState
+
+        when (pushState) {
             BranchPushState.Pushed, BranchPushState.RemoteOnly -> true
 
             BranchPushState.Unpushed, BranchPushState.NotOnRemote -> {
