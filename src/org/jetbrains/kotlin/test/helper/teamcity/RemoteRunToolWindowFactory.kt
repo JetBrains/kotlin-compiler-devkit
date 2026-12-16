@@ -113,7 +113,7 @@ private class BranchGroupNode(val group: RemoteRunBranchGroup) : DefaultMutableT
 /**
  * One branch under its group.
  *
- * @property isRemoteOnly whether the branch is listed only for the user's own pull request and does not exist locally.
+ * @property isRemoteOnly whether the branch does not exist locally; see [buildsOfListedBranches] for why it is listed.
  * @property pullRequest the open or merged pull request of the branch.
  * @property isPinned whether the branch has builds that are listed only because the user requested them.
  */
@@ -193,8 +193,8 @@ private data class TreeContent(
  * The Remote Run tool window body: all local branches and their TeamCity builds grouped by branch —
  * remembered launches plus the aggregate builds fetched for the branches. The branches are grouped by
  * the status of their pull request, see [RemoteRunBranchGroup], with the currently checked out branch
- * first in its group; see [orderRemoteRunBranchNames]. Branches of the user's own open pull requests
- * are listed even when they do not exist locally.
+ * first in its group; see [orderRemoteRunBranchNames]. Branches that do not exist locally are listed
+ * only for the user's own open pull requests and for unfinished runs, see [buildsOfListedBranches].
  *
  * Build statuses come from [TeamCityBuildStatusService]'s cache, which polls only while this
  * tool window is visible; status changes merely repaint the tree, structure changes rebuild it.
@@ -569,10 +569,21 @@ private class RemoteRunToolWindowPanel(
         val pullRequestService = GitHubPullRequestService.getInstance(project)
         val rememberedBuilds = RememberedTeamCityBuildStore.getInstance(project).builds()
         val fetchedBuilds = statusService.fetchedBranchBuilds()
-        val builds = mergeRememberedAndFetchedBuilds(remembered = rememberedBuilds, fetched = fetchedBuilds)
         val localBranchNames = repository?.branches?.localBranches?.map { branch -> branch.name }.orEmpty()
         val currentBranchName = repository?.currentBranch?.name
         val pullRequestsByBranch = pullRequestService.pullRequests()
+        val remotePullRequestBranchNames = remotePullRequestBranchNames(
+            ownPullRequestBranchNames = pullRequestService.ownPullRequestBranches(),
+            localBranchNames = localBranchNames,
+            pullRequestsByBranch = pullRequestsByBranch,
+        )
+        val builds = buildsOfListedBranches(
+            builds = mergeRememberedAndFetchedBuilds(remembered = rememberedBuilds, fetched = fetchedBuilds),
+            currentBranchName = currentBranchName,
+            localBranchNames = localBranchNames,
+            remotePullRequestBranchNames = remotePullRequestBranchNames,
+            isUnfinished = { build -> isBuildUnfinished(build, statusService.status(build.buildId)) },
+        )
         val content = TreeContent(
             currentBranchName = currentBranchName,
             localBranchNames = localBranchNames,
@@ -589,11 +600,7 @@ private class RemoteRunToolWindowPanel(
                 statusService.failedTests(build.buildId)?.let { failedTests -> build.buildId to failedTests }
             }.toMap(),
             pullRequestsByBranch = pullRequestsByBranch,
-            remotePullRequestBranchNames = remotePullRequestBranchNames(
-                ownPullRequestBranchNames = pullRequestService.ownPullRequestBranches(),
-                localBranchNames = localBranchNames,
-                pullRequestsByBranch = pullRequestsByBranch,
-            ),
+            remotePullRequestBranchNames = remotePullRequestBranchNames,
             filterText = searchField.text,
         )
         if (content == shownContent) return
@@ -753,13 +760,15 @@ private class RemoteRunToolWindowPanel(
 
         val root = DefaultMutableTreeNode("Remote Run")
         val groupNodes = mutableMapOf<RemoteRunBranchGroup, BranchGroupNode>()
+        /* A new branch without commits is checked out, but not among the local branches yet. */
+        val existingBranchNames = content.localBranchNames.toSet() + listOfNotNull(currentBranchName)
         for (branchName in orderedBranchNames) {
             val branchPullRequest = content.pullRequestsByBranch[branchName]
             val branchBuilds = buildsByBranch[branchName].orEmpty()
             val branchNode = BranchNode(
                 branchName,
                 isCurrent = branchName == currentBranchName,
-                isRemoteOnly = branchName in content.remotePullRequestBranchNames,
+                isRemoteOnly = branchName !in existingBranchNames,
                 pullRequest = branchPullRequest,
                 reviewBadge = branchPullRequest?.let(::pullRequestReviewBadge),
                 isPinned = branchBuilds.any { build -> build.buildId in content.pinnedBuildIds },
@@ -1338,9 +1347,11 @@ private class RemoteRunToolWindowPanel(
 
                 is BranchNode -> {
                     icon = branchIcon(value)
-                    val branchNameAttributes =
-                        if (value.isCurrent) SimpleTextAttributes.REGULAR_BOLD_ATTRIBUTES
-                        else SimpleTextAttributes.REGULAR_ATTRIBUTES
+                    val branchNameAttributes = when {
+                        value.isCurrent -> SimpleTextAttributes.REGULAR_BOLD_ATTRIBUTES
+                        value.isRemoteOnly -> SimpleTextAttributes.GRAYED_ATTRIBUTES
+                        else -> SimpleTextAttributes.REGULAR_ATTRIBUTES
+                    }
                     val matchingFragments = remoteRunMatchingRanges(value.branchName, searchField.text)
                     if (matchingFragments == null) {
                         append(value.branchName, branchNameAttributes)
@@ -1350,7 +1361,8 @@ private class RemoteRunToolWindowPanel(
                             value.branchName,
                             matchingFragments,
                             branchNameAttributes,
-                            SimpleTextAttributes.REGULAR_BOLD_ATTRIBUTES,
+                            if (value.isRemoteOnly) SimpleTextAttributes.GRAYED_BOLD_ATTRIBUTES
+                            else SimpleTextAttributes.REGULAR_BOLD_ATTRIBUTES,
                         )
                     }
                     if (value.isRemoteOnly) {
@@ -1971,6 +1983,28 @@ internal fun mergeRememberedAndFetchedBuilds(
     val rememberedBuildIds = remembered.map { build -> build.buildId }.toSet()
 
     return remembered + fetched.filterNot { build -> build.buildId in rememberedBuildIds }
+}
+
+/**
+ * Leaves out the builds of branches that are gone: builds outlive the local branch they were
+ * launched or fetched for, and would otherwise keep it listed. A branch that does not exist locally
+ * keeps its builds while the user has an open pull request for it or while one of them is unfinished.
+ */
+internal fun buildsOfListedBranches(
+    builds: List<RememberedTeamCityBuild>,
+    currentBranchName: String?,
+    localBranchNames: List<String>,
+    remotePullRequestBranchNames: List<String>,
+    isUnfinished: (RememberedTeamCityBuild) -> Boolean,
+): List<RememberedTeamCityBuild> {
+    val listedBranchNames = buildSet {
+        currentBranchName?.let(::add)
+        addAll(localBranchNames)
+        addAll(remotePullRequestBranchNames)
+        builds.filter(isUnfinished).mapTo(this) { build -> build.branchName }
+    }
+
+    return builds.filter { build -> build.branchName in listedBranchNames }
 }
 
 /**

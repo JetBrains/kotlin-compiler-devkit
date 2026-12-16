@@ -189,6 +189,26 @@ class RemoteRunBranchOrderTest {
         assertEquals(listOf("open"), branchNames)
     }
 
+    @Test
+    fun finishedBuildsDoNotKeepBranchesListedThatAreGone() {
+        val current = rememberedBuild("current", 10)
+        val local = rememberedBuild("local", 20)
+        val remotePullRequest = rememberedBuild("remote-pr", 30)
+        val gone = rememberedBuild("gone", 40)
+        val goneButFinished = rememberedBuild("gone-but-running", 50)
+        val goneButRunning = rememberedBuild("gone-but-running", 60)
+
+        val listedBuilds = buildsOfListedBranches(
+            builds = listOf(current, local, remotePullRequest, gone, goneButFinished, goneButRunning),
+            currentBranchName = "current",
+            localBranchNames = listOf("local"),
+            remotePullRequestBranchNames = listOf("remote-pr"),
+            isUnfinished = { build -> build == goneButRunning },
+        )
+
+        assertEquals(listOf(current, local, remotePullRequest, goneButFinished, goneButRunning), listedBuilds)
+    }
+
     private fun openPullRequest(review: CodeOwnersReview?) = BranchPullRequest.Open(
         OpenKotlinPullRequest("https://github.com/JetBrains/kotlin/pull/42", "0".repeat(40), number = 42, title = "Open"),
         codeOwnersReview = review,

@@ -16,6 +16,8 @@
 - Rename the "Remote Run" tool window to "Kotlin PRs & Builds".
 - List the branches of your own open `JetBrains/kotlin` pull requests in the "Kotlin PRs & Builds" tool window even when
   they do not exist locally, marked "(remote)". "Checkout Branch" and the launch actions fetch such a branch first.
+- Show branches that do not exist locally in gray in the "Kotlin PRs & Builds" tool window, and no longer list deleted
+  branches just for their finished TeamCity runs.
 - Resolve the pull requests in the "Kotlin PRs & Builds" tool window in parallel and show each one as soon as it is
   known.
 - Show the title of a branch's open or merged pull request in the "Kotlin PRs & Builds" tool window.

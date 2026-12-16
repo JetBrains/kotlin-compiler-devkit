@@ -20,10 +20,11 @@ follows it until it finishes. It is the same run a GitHub `/dry-run` comment or 
 - All local branches are listed, grouped by the status of their pull request, the ones its author can act on first:
   ready to merge, changes requested, missing reviewers, missing or unreadable "Code Owners" comment, waiting for review,
   review status unknown, merged, no pull request. Groups without branches are hidden. Within a group, the current branch
-  comes first, then the others by their latest run, then the rest by name. Branches of your own open
-  `JetBrains/kotlin` pull requests that do not exist locally are listed as well, marked "(remote)"; this needs a GitHub
-  account configured in the IDE. The search field filters them by branch name and pull request title, with the same
-  fuzzy matching as the Git branches popup.
+  comes first, then the others by their latest run, then the rest by name. The search field filters them by branch name
+  and pull request title, with the same fuzzy matching as the Git branches popup.
+- Branches that do not exist locally are listed, in gray and marked "(remote)", for your own open `JetBrains/kotlin` pull
+  requests, which needs a GitHub account configured in the IDE, and while one of their runs is unfinished. Other
+  branches disappear once they are deleted locally; the runs launched from the IDE show up again if the branch does.
 - Groups start expanded and branches collapsed. Use **Expand All Branches** or **Collapse All Branches** in the toolbar
   to change the currently displayed branch rows; these controls do not expand or collapse build and failed-test rows.
   Expanding all branches also expands their groups, collapsing them keeps the groups as they are. Individual expansion

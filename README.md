@@ -172,8 +172,8 @@ The "Kotlin PRs & Builds" tool window launches and follows the aggregate TeamCit
   line under the tree explains the outcome. Any branch can also be fetched on demand from its context menu
   ("Refresh Branch").
 - Branches can be searched by name and pull request title; their icon shows the latest run status.
-- Branches of your own open `JetBrains/kotlin` pull requests are listed even when they do not exist locally, marked
-  "(remote)".
+- Branches of your own open `JetBrains/kotlin` pull requests and branches with unfinished runs are listed even when they
+  do not exist locally, in gray and marked "(remote)".
 - Local branches whose pull request is merged or closed can be removed together, after choosing them from a list.
 - "Show in Git Log" in a branch's context menu filters the Git log by that branch.
 - Running builds can be stopped; a new launch offers to stop unfinished runs on the same branch.
