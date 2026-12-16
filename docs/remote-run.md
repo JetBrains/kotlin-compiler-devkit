@@ -74,7 +74,8 @@ follows it until it finishes. It is the same run a GitHub `/dry-run` comment or 
 - A branch with an open or merged pull request in `JetBrains/kotlin` shows a pull request icon to the right of its name and
   the pull request's title, grayed, at the end of the row; its context menu
   offers "Open Pull Request" to open it in the browser and "Open Pull Request in IDE" to open it in the
-  GitHub plugin's "Pull requests" tool window; the latter is hidden until the GitHub integration is installed and
+  GitHub plugin's "Pull requests" tool window, and "Open Pull Request Timeline in IDE" to open its timeline, with the
+  comments and review threads, in an editor tab; the latter two are hidden until the GitHub integration is installed and
   configured, that is, an account is logged in and the project knows the `JetBrains/kotlin` repository on GitHub. The
   pull request of every listed branch is resolved when the tool window becomes visible and on **Refresh**, at most once
   a minute. A branch the GitHub integration resolved without an open or merged pull request offers "Create Pull

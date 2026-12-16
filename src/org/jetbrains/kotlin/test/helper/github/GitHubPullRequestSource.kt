@@ -44,11 +44,12 @@ internal interface GitHubPullRequestSource {
     fun isPullRequestToolWindowAvailable(project: Project): Boolean = false
 
     /**
-     * Opens [pullRequest] in the GitHub plugin's "Pull requests" tool window.
+     * Opens the [view] of [pullRequest] through the GitHub plugin's "Pull requests" tool window.
      */
     suspend fun openPullRequestInToolWindow(
         project: Project,
         pullRequest: BranchPullRequest,
+        view: PullRequestView,
     ): OpenPullRequestInToolWindowResult
 }
 
@@ -97,14 +98,15 @@ internal fun canOpenKotlinPullRequestInToolWindow(project: Project): Boolean =
     GITHUB_PULL_REQUEST_SOURCE_EP.extensionList.firstOrNull()?.isPullRequestToolWindowAvailable(project) ?: false
 
 /**
- * Opens a branch's pull request in the GitHub plugin's "Pull requests" tool window, which, like
- * [findOpenKotlinPullRequest], only the GitHub integration can.
+ * Opens the [view] of a branch's pull request through the GitHub plugin's "Pull requests" tool
+ * window, which, like [findOpenKotlinPullRequest], only the GitHub integration can.
  */
 internal suspend fun openKotlinPullRequestInToolWindow(
     project: Project,
     pullRequest: BranchPullRequest,
+    view: PullRequestView,
 ): OpenPullRequestInToolWindowResult =
-    GITHUB_PULL_REQUEST_SOURCE_EP.extensionList.firstOrNull()?.openPullRequestInToolWindow(project, pullRequest)
+    GITHUB_PULL_REQUEST_SOURCE_EP.extensionList.firstOrNull()?.openPullRequestInToolWindow(project, pullRequest, view)
         ?: OpenPullRequestInToolWindowResult.Failed("The GitHub integration plugin is not available")
 
 private val GITHUB_PULL_REQUEST_SOURCE_EP = ExtensionPointName<GitHubPullRequestSource>(

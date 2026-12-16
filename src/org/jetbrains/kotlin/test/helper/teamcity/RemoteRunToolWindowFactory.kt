@@ -303,7 +303,8 @@ private class RemoteRunToolWindowPanel(
             CheckoutBranchAction(),
             ShowBranchInLogAction(),
             OpenPullRequestAction(),
-            OpenPullRequestInIdeAction(),
+            OpenPullRequestInIdeAction(PullRequestView.DETAILS),
+            OpenPullRequestInIdeAction(PullRequestView.TIMELINE),
             OpenPullRequestInDeltaAction(),
             CreatePullRequestAction(),
             SafeMergeBotCommandAction(
@@ -1144,11 +1145,11 @@ private class RemoteRunToolWindowPanel(
         }
     }
 
-    /* Context menu action: opens the open or merged pull request of the right-clicked branch in the
-       GitHub plugin's "Pull requests" tool window. */
-    private inner class OpenPullRequestInIdeAction : AnAction(
-        MyBundle.message("teamcity.toolwindow.open.pull.request.in.ide.text"),
-        MyBundle.message("teamcity.toolwindow.open.pull.request.in.ide.description"),
+    /* Context menu actions: open a view of the open or merged pull request of the right-clicked
+       branch through the GitHub plugin's "Pull requests" tool window. */
+    private inner class OpenPullRequestInIdeAction(private val view: PullRequestView) : AnAction(
+        view.actionText,
+        view.actionDescription,
         AllIcons.Vcs.Vendors.Github,
     ), DumbAware {
         override fun getActionUpdateThread() = ActionUpdateThread.EDT
@@ -1165,7 +1166,7 @@ private class RemoteRunToolWindowPanel(
             /* The tool window opens the pull request in its own coroutine, so the click only waits
                for resolving it. */
             navigationScope.launch(modalityState.asContextElement()) {
-                when (val result = openKotlinPullRequestInToolWindow(project, pullRequest)) {
+                when (val result = openKotlinPullRequestInToolWindow(project, pullRequest, view)) {
                     OpenPullRequestInToolWindowResult.Opened -> {}
 
                     is OpenPullRequestInToolWindowResult.Failed -> project.toast(

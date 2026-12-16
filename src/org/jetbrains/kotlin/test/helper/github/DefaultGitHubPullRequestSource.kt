@@ -220,6 +220,7 @@ internal class DefaultGitHubPullRequestSource : GitHubPullRequestSource {
     override suspend fun openPullRequestInToolWindow(
         project: Project,
         pullRequest: BranchPullRequest,
+        view: PullRequestView,
     ): OpenPullRequestInToolWindowResult = try {
         /* The tool window identifies pull requests by their GraphQL node id, which the Remote Run
            tree does not keep, so it is read from the pull request alone. */
@@ -236,7 +237,10 @@ internal class DefaultGitHubPullRequestSource : GitHubPullRequestSource {
             /* The tool window may be connected to another repository, whose pull request of the
                same number is not this one. */
             if (repository == kotlinRepositoryCoordinates) {
-                viewPullRequest(pullRequestIdentifier)
+                when (view) {
+                    PullRequestView.DETAILS -> viewPullRequest(pullRequestIdentifier)
+                    PullRequestView.TIMELINE -> openPullRequestTimeline(pullRequestIdentifier, requestFocus = true)
+                }
             }
         }
         function.callSuspendBy(
