@@ -4,6 +4,7 @@ import com.intellij.xml.util.XmlStringUtil
 import org.jetbrains.kotlin.test.helper.github.BranchPullRequest
 import org.jetbrains.kotlin.test.helper.github.CodeOwnersApproval
 import org.jetbrains.kotlin.test.helper.github.CodeOwnersReview
+import org.jetbrains.kotlin.test.helper.github.CodeOwnersReviewIcons
 import org.jetbrains.kotlin.test.helper.github.CodeOwnersRule
 import org.jetbrains.kotlin.test.helper.github.MergedKotlinPullRequest
 import org.jetbrains.kotlin.test.helper.github.OpenKotlinPullRequest

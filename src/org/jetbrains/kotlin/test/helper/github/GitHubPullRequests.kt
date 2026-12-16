@@ -1,5 +1,6 @@
 package org.jetbrains.kotlin.test.helper.github
 
+import org.jetbrains.kotlin.test.helper.MyBundle
 import java.net.URLEncoder
 import java.time.Instant
 
@@ -105,6 +106,11 @@ internal sealed interface BranchPullRequest {
     val title: String
 
     /**
+     * Tells in the tooltip of the branch which kind of pull request it has.
+     */
+    val toolTipText: String
+
+    /**
      * The open pull request of the branch with its code owners review, which is null until it could
      * be read once.
      */
@@ -117,6 +123,8 @@ internal sealed interface BranchPullRequest {
         override val number: Long get() = pullRequest.number
 
         override val title: String get() = pullRequest.title
+
+        override val toolTipText: String get() = MyBundle.message("teamcity.window.branch.pull.request.tooltip")
     }
 
     /**
@@ -128,6 +136,8 @@ internal sealed interface BranchPullRequest {
         override val number: Long get() = pullRequest.number
 
         override val title: String get() = pullRequest.title
+
+        override val toolTipText: String get() = MyBundle.message("teamcity.window.branch.merged.pull.request.tooltip")
     }
 }
 

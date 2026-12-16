@@ -1,8 +1,8 @@
 package org.jetbrains.kotlin.test.helper.actions.test.data.manager
 
-enum class TestDataManagerMode {
-    CHECK,
-    UPDATE,
+enum class TestDataManagerMode(val title: String, val taskName: String) {
+    CHECK(title = "Check", taskName = "checkTestData"),
+    UPDATE(title = "Update", taskName = "updateTestData"),
 }
 
 /**
@@ -34,17 +34,12 @@ class TestDataManagerCommandBuilder {
     var incremental: Boolean? = false
 
     fun build(): String = buildString {
-        append(buildTaskPart())
+        append(mode.taskName)
         appendOption(propKey = "testDataPath", value = testDataPaths.takeIf { it.isNotEmpty() }?.joinToString(","))
         appendOption(propKey = "testClassPattern", value = testClassPattern)
         appendBooleanFlag(propKey = "goldenOnly", value = goldenOnly)
         appendBooleanFlag(propKey = "incremental", value = incremental)
         append(" --continue")
-    }
-
-    private fun buildTaskPart(): String = when (mode) {
-        TestDataManagerMode.UPDATE -> "updateTestData"
-        TestDataManagerMode.CHECK -> "checkTestData"
     }
 
     private fun StringBuilder.appendOption(propKey: String, value: String?) {
@@ -58,11 +53,7 @@ class TestDataManagerCommandBuilder {
     }
 
     fun asTitle(): String = buildString {
-        when (mode) {
-            TestDataManagerMode.UPDATE -> append("Update")
-            TestDataManagerMode.CHECK -> append("Check")
-        }
-
+        append(mode.title)
         append(" Test Data")
         if (goldenOnly == true) {
             append(" (Golden Only)")

@@ -8,13 +8,30 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import org.jetbrains.kotlin.test.helper.MyBundle
 import java.time.OffsetDateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
 import java.util.Locale
 import javax.swing.Icon
 
-internal enum class BuildState { QUEUED, RUNNING, FINISHED }
+/**
+ * @property textWithoutTests describes a build that reported no tests.
+ */
+internal enum class BuildState(val text: String, val textWithoutTests: String) {
+    QUEUED(
+        text = MyBundle.message("teamcity.build.state.queued"),
+        textWithoutTests = MyBundle.message("teamcity.build.state.queued"),
+    ),
+    RUNNING(
+        text = MyBundle.message("teamcity.build.state.running"),
+        textWithoutTests = MyBundle.message("teamcity.build.tests.running.no.tests"),
+    ),
+    FINISHED(
+        text = MyBundle.message("teamcity.build.state.finished"),
+        textWithoutTests = MyBundle.message("teamcity.build.tests.none"),
+    ),
+}
 
 internal data class TestCounts(
     val passed: Int,

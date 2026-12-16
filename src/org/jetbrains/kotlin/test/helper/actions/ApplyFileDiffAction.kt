@@ -71,19 +71,13 @@ suspend fun runTestAndApplyDiffLoop(
         val testProxy = awaitTestRun(project, cb)
         if (testProxy.isPassedOrIgnored) return testProxy
 
-        val result = applyDiffs(arrayOf(testProxy), project)
+        val failureMessage = applyDiffs(arrayOf(testProxy), project).failureMessage
 
-        if (result != ApplyDiffResult.SUCCESS) {
+        if (failureMessage != null) {
             val shouldContinue = !isInteractive || suspendCancellableCoroutine {
                 val notification = NotificationGroupManager.getInstance()
                     .getNotificationGroup("Kotlin Compiler DevKit Run Apply")
-                    .createNotification(
-                        when (result) {
-                            ApplyDiffResult.HAS_CONFLICT -> "Applying diffs produced a conflict. Resolve conflicts to continue."
-                            ApplyDiffResult.NO_DIFFS -> "Tests failed without a diff. Address test failures to continue."
-                            ApplyDiffResult.SUCCESS -> error("Not possible")
-                        }, NotificationType.ERROR
-                    )
+                    .createNotification(failureMessage, NotificationType.ERROR)
                     .setImportant(true)
                     .setRemoveWhenExpired(true)
 
@@ -130,8 +124,13 @@ suspend fun awaitTestRun(project: Project, onCancel: CancellationCallback?): SMT
     }
 }
 
-enum class ApplyDiffResult {
-    SUCCESS, HAS_CONFLICT, NO_DIFFS
+/**
+ * @property failureMessage why the tests cannot be run again yet, or null if they can.
+ */
+enum class ApplyDiffResult(val failureMessage: String?) {
+    SUCCESS(failureMessage = null),
+    HAS_CONFLICT("Applying diffs produced a conflict. Resolve conflicts to continue."),
+    NO_DIFFS("Tests failed without a diff. Address test failures to continue."),
 }
 
 suspend fun applyDiffs(tests: Array<out AbstractTestProxy>, project: Project): ApplyDiffResult {

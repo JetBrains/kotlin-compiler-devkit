@@ -4,14 +4,17 @@ import com.intellij.openapi.components.Service
 import com.intellij.openapi.components.service
 import com.intellij.openapi.diagnostic.Logger
 import com.intellij.openapi.project.Project
+import com.intellij.ui.AnimatedIcon
 import com.intellij.util.io.HttpRequests
 import com.intellij.util.messages.Topic
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import javax.swing.Icon
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
+import org.jetbrains.kotlin.test.helper.MyBundle
 import org.jetbrains.kotlin.test.helper.git.currentBranchName
 import org.jetbrains.kotlin.test.helper.github.BranchPullRequest
 import org.jetbrains.kotlin.test.helper.github.GitHubPullRequestService
@@ -27,8 +30,16 @@ internal fun interface TeamCityFetchListener {
 /**
  * The progress of the branch-builds fetch: in flight, finished, finished without anything to show,
  * or failed to reach TeamCity at all.
+ *
+ * @property text tells the user about the state, or null when there is nothing to tell.
+ * @property icon shown next to [text], if any.
  */
-internal enum class TeamCityFetchState { IN_PROGRESS, COMPLETED, NO_BUILDS_FOUND, FAILED }
+internal enum class TeamCityFetchState(val text: String?, val icon: Icon? = null) {
+    IN_PROGRESS(MyBundle.message("teamcity.toolwindow.fetch.in.progress"), AnimatedIcon.Default.INSTANCE),
+    COMPLETED(text = null),
+    NO_BUILDS_FOUND(MyBundle.message("teamcity.toolwindow.fetch.no.builds")),
+    FAILED(MyBundle.message("teamcity.toolwindow.fetch.failed")),
+}
 
 /**
  * Caches the live status of every TeamCity build the tool window shows; the tool window reads only this cache.

@@ -537,30 +537,12 @@ private class RemoteRunToolWindowPanel(
      * was unreachable or nothing was found, and nothing otherwise.
      */
     private fun updateFetchStatusLabel(state: TeamCityFetchState) {
-        when (state) {
-            TeamCityFetchState.IN_PROGRESS -> {
-                fetchStatusLabel.icon = AnimatedIcon.Default.INSTANCE
-                fetchStatusLabel.text = MyBundle.message("teamcity.toolwindow.fetch.in.progress")
-                fetchStatusLabel.foreground = UIUtil.getContextHelpForeground()
-                fetchStatusLabel.isVisible = true
-            }
-
-            TeamCityFetchState.NO_BUILDS_FOUND -> {
-                fetchStatusLabel.icon = null
-                fetchStatusLabel.text = MyBundle.message("teamcity.toolwindow.fetch.no.builds")
-                fetchStatusLabel.foreground = UIUtil.getContextHelpForeground()
-                fetchStatusLabel.isVisible = true
-            }
-
-            TeamCityFetchState.FAILED -> {
-                fetchStatusLabel.icon = null
-                fetchStatusLabel.text = MyBundle.message("teamcity.toolwindow.fetch.failed")
-                fetchStatusLabel.foreground = SimpleTextAttributes.ERROR_ATTRIBUTES.fgColor
-                fetchStatusLabel.isVisible = true
-            }
-
-            TeamCityFetchState.COMPLETED -> fetchStatusLabel.isVisible = false
-        }
+        fetchStatusLabel.icon = state.icon
+        fetchStatusLabel.text = state.text
+        fetchStatusLabel.foreground =
+            if (state == TeamCityFetchState.FAILED) SimpleTextAttributes.ERROR_ATTRIBUTES.fgColor
+            else UIUtil.getContextHelpForeground()
+        fetchStatusLabel.isVisible = state.text != null
     }
 
     private fun createPopupMenu(vararg actions: AnAction): JPopupMenu {
@@ -1373,15 +1355,7 @@ private class RemoteRunToolWindowPanel(
                             SimpleTextAttributes.GRAYED_ATTRIBUTES,
                         )
                     }
-                    val pullRequestLine = when (value.pullRequest) {
-                        is BranchPullRequest.Open ->
-                            MyBundle.message("teamcity.window.branch.pull.request.tooltip") + "\n"
-
-                        is BranchPullRequest.Merged ->
-                            MyBundle.message("teamcity.window.branch.merged.pull.request.tooltip") + "\n"
-
-                        null -> ""
-                    }
+                    val pullRequestLine = value.pullRequest?.let { pullRequest -> pullRequest.toolTipText + "\n" }.orEmpty()
                     val remoteLine = if (value.isRemoteOnly) {
                         MyBundle.message("teamcity.window.branch.remote.tooltip") + "\n"
                     } else {
@@ -1485,12 +1459,7 @@ private class RemoteRunToolWindowPanel(
                 latestBuild?.let { build -> TeamCityBuildStatusService.getInstance(project).status(build.buildId) }
             val isPendingLaunch = branchNode.children().toList().any { node -> node is PendingLaunchNode }
 
-            return when (branchRunIndicator(latestBuild, status, isPendingLaunch)) {
-                BranchRunIndicator.NONE -> AllIcons.Vcs.Branch
-                BranchRunIndicator.IN_PROGRESS -> AnimatedIcon.Default.INSTANCE
-                BranchRunIndicator.SUCCESS -> buildSuccessIcon
-                BranchRunIndicator.FAILURE -> buildFailureIcon
-            }
+            return branchRunIndicator(latestBuild, status, isPendingLaunch).icon
         }
 
         private fun appendBuildSummary(status: TeamCityBuildStatus?) {
@@ -1513,12 +1482,7 @@ private class RemoteRunToolWindowPanel(
 
             if (hasCounts) return
 
-            val fallback = when (status?.state) {
-                BuildState.QUEUED -> MyBundle.message("teamcity.build.state.queued")
-                BuildState.RUNNING -> MyBundle.message("teamcity.build.tests.running.no.tests")
-                BuildState.FINISHED -> MyBundle.message("teamcity.build.tests.none")
-                null -> MyBundle.message("teamcity.build.default.name")
-            }
+            val fallback = status?.state?.textWithoutTests ?: MyBundle.message("teamcity.build.default.name")
             append(fallback, SimpleTextAttributes.REGULAR_ATTRIBUTES)
         }
     }
@@ -1541,12 +1505,7 @@ internal fun remoteRunBuildToolTip(
     val stateText = if (isScheduling) {
         MyBundle.message("teamcity.build.state.scheduling")
     } else {
-        when (status?.state) {
-            BuildState.QUEUED -> MyBundle.message("teamcity.build.state.queued")
-            BuildState.RUNNING -> MyBundle.message("teamcity.build.state.running")
-            BuildState.FINISHED -> MyBundle.message("teamcity.build.state.finished")
-            null -> MyBundle.message("teamcity.build.state.unknown")
-        }
+        status?.state?.text ?: MyBundle.message("teamcity.build.state.unknown")
     }
 
     val tooltip =
@@ -1760,7 +1719,12 @@ internal fun selectedBuildsInSelection(tree: JTree): List<RememberedTeamCityBuil
 /**
  * The status shown next to a branch icon, summarizing the branch's latest run.
  */
-internal enum class BranchRunIndicator { NONE, IN_PROGRESS, SUCCESS, FAILURE }
+internal enum class BranchRunIndicator(val icon: Icon) {
+    NONE(AllIcons.Vcs.Branch),
+    IN_PROGRESS(AnimatedIcon.Default.INSTANCE),
+    SUCCESS(buildSuccessIcon),
+    FAILURE(buildFailureIcon),
+}
 
 internal fun branchRunIndicator(
     latestBuild: RememberedTeamCityBuild?,

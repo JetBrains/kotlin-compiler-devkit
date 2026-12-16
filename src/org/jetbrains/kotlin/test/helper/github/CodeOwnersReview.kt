@@ -8,6 +8,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Element
 import org.jsoup.nodes.TextNode
+import javax.swing.Icon
 
 /**
  * The REST login of the `kotlin-safemerge` GitHub App. Only apps have the `[bot]` suffix, so no user
@@ -65,12 +66,12 @@ internal sealed interface CodeOwnersReview {
 /**
  * The status the Remote Run tool window shows for a [CodeOwnersReview].
  */
-internal enum class CodeOwnersReviewIndicator {
-    MISSING_REVIEWER,
-    AWAITING_REVIEW,
-    CHANGES_REQUESTED,
-    APPROVED,
-    MISSING_COMMENT,
+internal enum class CodeOwnersReviewIndicator(val icon: Icon) {
+    MISSING_REVIEWER(CodeOwnersReviewIcons.MissingReviewer),
+    AWAITING_REVIEW(CodeOwnersReviewIcons.AwaitingReview),
+    CHANGES_REQUESTED(CodeOwnersReviewIcons.ChangesRequested),
+    APPROVED(CodeOwnersReviewIcons.Approved),
+    MISSING_COMMENT(CodeOwnersReviewIcons.MissingComment),
 }
 
 /**
