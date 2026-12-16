@@ -590,6 +590,7 @@ class TeamCityBuildStatusServiceTest : BasePlatformTestCase() {
 
         service.requestRefresh()
         awaitFetchedBuild(service, "1111003000")
+        assertEquals(emptySet<String>(), service.requestedBranchNames())
 
         service.requestBranchRefresh("feature")
         assertEquals(TeamCityFetchState.IN_PROGRESS, withTimeout(5.seconds) { branchFetchStates.receive() })
@@ -602,6 +603,7 @@ class TeamCityBuildStatusServiceTest : BasePlatformTestCase() {
 
         assertEquals(listOf(featureBuild.build, newerMasterBuild.build), service.fetchedBranchBuilds())
         assertEquals(runningStatus("1111004000"), service.status("1111004000"))
+        assertEquals(setOf("feature"), service.requestedBranchNames())
     }
 
     fun testFailedBranchRefreshKeepsBuildsAndSignalsFailure() = runBlocking {
@@ -616,12 +618,13 @@ class TeamCityBuildStatusServiceTest : BasePlatformTestCase() {
         awaitFetchedBuild(service, "1111004000")
 
         service.fetchBranchBuilds = { FetchedBranchBuildsResult(emptyList(), isFailed = true) }
-        service.requestBranchRefresh("feature")
+        service.requestBranchRefresh("unreachable")
         withTimeout(5.seconds) { while (service.fetchState != TeamCityFetchState.FAILED) delay(10.milliseconds) }
 
         /* The last known fetched builds and statuses survive the failed on-demand refresh. */
         assertEquals(listOf(featureBuild.build), service.fetchedBranchBuilds())
         assertEquals(runningStatus("1111004000"), service.status("1111004000"))
+        assertEquals(setOf("feature"), service.requestedBranchNames())
     }
 
     fun testStatusesOfOnDemandFetchedBuildsArePolled() = runBlocking {

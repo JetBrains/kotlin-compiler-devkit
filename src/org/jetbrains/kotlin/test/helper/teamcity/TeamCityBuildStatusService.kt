@@ -97,6 +97,13 @@ internal class TeamCityBuildStatusService(private val project: Project, private 
     @Volatile
     private var alreadyFetchedBranchNames: Set<String> = emptySet()
 
+    /**
+     * The branches whose builds were fetched through [requestBranchRefresh], whether the rounds fetch
+     * them as well or not.
+     */
+    @Volatile
+    private var requestedBranchNamesCache: Set<String> = emptySet()
+
     @Volatile
     private var fetchStateValue: TeamCityFetchState = TeamCityFetchState.COMPLETED
 
@@ -143,12 +150,18 @@ internal class TeamCityBuildStatusService(private val project: Project, private 
         fetchedBuildsCache.map { fetchedBuild -> fetchedBuild.build }
 
     /**
+     * The branches whose builds were successfully fetched on demand, see [requestBranchRefresh].
+     */
+    fun requestedBranchNames(): Set<String> = requestedBranchNamesCache
+
+    /**
      * Drops the fetched branch builds and their statuses, so tests of the shared project start from scratch.
      */
     internal fun clearFetchedBranchBuilds() {
         fetchedBuildsCache = emptyList()
         automaticallyFetchedBranchNames = emptySet()
         alreadyFetchedBranchNames = emptySet()
+        requestedBranchNamesCache = emptySet()
         updateStatuses(emptyMap())
     }
 
@@ -295,6 +308,11 @@ internal class TeamCityBuildStatusService(private val project: Project, private 
                 val mergedBuilds =
                     mergeFetchedBranchBuilds(fetchedBuildsCache, listOf(branchName), branchBuildsResult.builds)
                 val fetchedBuildsChanged = fetchedBuildsCache != mergedBuilds
+                val isFirstRequest = synchronized(this) {
+                    val isFirstRequest = branchName !in requestedBranchNamesCache
+                    requestedBranchNamesCache += branchName
+                    isFirstRequest
+                }
                 fetchedBuildsCache = mergedBuilds
 
                 /* The new builds must be part of the shown ones before their statuses can be merged in.
@@ -306,7 +324,7 @@ internal class TeamCityBuildStatusService(private val project: Project, private 
                 )
                 refreshFailedTestOccurrences()
 
-                if (fetchedBuildsChanged) publishStatusesChanged()
+                if (fetchedBuildsChanged || isFirstRequest) publishStatusesChanged()
             }
         } finally {
             setFetchState(branchRefreshEndState(branchBuildsResult))

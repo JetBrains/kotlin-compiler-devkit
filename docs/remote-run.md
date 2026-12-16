@@ -42,7 +42,9 @@ follows it until it finishes. It is the same run a GitHub `/dry-run` comment or 
 - Besides the runs launched from the IDE, the newest aggregate TeamCity builds of the checked out branch and of every
   branch with an open or merged pull request are shown. The pull requests are resolved first, then the builds are
   fetched and kept in memory only. Builds of other branches without a pull request are fetched on demand
-  ("Refresh Branch") and then stay listed like the automatically fetched ones.
+  ("Refresh TeamCity Builds") and then stay listed like the automatically fetched ones. A pin icon marks these builds
+  and their branch. It disappears once the branch is checked out or has a pull request, since its builds are then
+  fetched automatically; builds launched from the IDE are never pinned.
 - Safe merges show up under their branch as well, marked by their own safe-merge icons instead of the status
   marks; dry runs use a dashed variant and add a grayed "dry run" suffix. If a safe merge's rebase fails before
   a gate is launched, the coordinator build itself is shown with its failure.

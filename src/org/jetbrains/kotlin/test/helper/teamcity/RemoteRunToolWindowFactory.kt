@@ -9,6 +9,7 @@ import com.intellij.execution.executors.DefaultDebugExecutor
 import com.intellij.execution.executors.DefaultRunExecutor
 import com.intellij.icons.AllIcons
 import com.intellij.ide.BrowserUtil
+import com.intellij.ide.setToolTipText
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.actionSystem.*
 import com.intellij.openapi.application.*
@@ -19,6 +20,7 @@ import com.intellij.openapi.ui.MessageType
 import com.intellij.openapi.ui.SimpleToolWindowPanel
 import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.util.TextRange
+import com.intellij.openapi.util.text.HtmlChunk
 import com.intellij.openapi.util.text.StringUtil
 import com.intellij.openapi.wm.ToolWindow
 import com.intellij.openapi.wm.ToolWindowFactory
@@ -38,7 +40,6 @@ import com.intellij.ui.treeStructure.Tree
 import com.intellij.util.text.DateFormatUtil
 import com.intellij.util.ui.JBUI
 import com.intellij.util.ui.UIUtil
-import com.intellij.xml.util.XmlStringUtil
 import git4idea.branch.GitBrancher
 import git4idea.repo.GitRepository
 import git4idea.repo.GitRepositoryChangeListener
@@ -113,6 +114,7 @@ private class BranchGroupNode(val group: RemoteRunBranchGroup) : DefaultMutableT
  *
  * @property isRemoteOnly whether the branch is listed only for the user's own pull request and does not exist locally.
  * @property pullRequest the open or merged pull request of the branch.
+ * @property isPinned whether the branch has builds that are listed only because the user requested them.
  */
 private class BranchNode(
     val branchName: String,
@@ -120,16 +122,20 @@ private class BranchNode(
     val isRemoteOnly: Boolean,
     val pullRequest: BranchPullRequest?,
     val reviewBadge: RemoteRunReviewBadge?,
+    val isPinned: Boolean,
 ) : DefaultMutableTreeNode(branchName) {
     override fun isLeaf(): Boolean = false
 }
 
 /**
  * One build under its branch: a remembered launch or a fetched aggregate build.
+ *
+ * @property isPinned whether the build is listed only because the user requested the builds of its branch.
  */
 internal class BuildNode(
     val build: RememberedTeamCityBuild,
     val failedTests: FailedTestsResult?,
+    val isPinned: Boolean = false,
 ) : DefaultMutableTreeNode(build.buildId) {
     override fun isLeaf(): Boolean = failedTests == null ||
         failedTests.tests.isEmpty() && failedTests.remainingCount == 0
@@ -172,6 +178,7 @@ private data class TreeContent(
     val localBranchNames: List<String>,
     val launchProgress: TeamCityLaunchProgress?,
     val builds: List<RememberedTeamCityBuild>,
+    val pinnedBuildIds: Set<String>,
     val failedTests: Map<String, FailedTestsResult>,
     val pullRequestsByBranch: Map<String, BranchPullRequest>,
     val remotePullRequestBranchNames: List<String>,
@@ -250,6 +257,17 @@ private class RemoteRunToolWindowPanel(
                 val component = branchRenderer.getTreeCellRendererComponent(
                     tree, value, selected, expanded, leaf, row, hasFocus,
                 )
+                if (value is BuildNode && value.isPinned) {
+                    return branchCellRenderer.render(
+                        branchComponent = component,
+                        hasPullRequest = false,
+                        currentBranchMarker = null,
+                        background = component.background,
+                        toolTip = branchRenderer.rowToolTip,
+                        pinToolTipText = MyBundle.message("teamcity.window.pin.tooltip"),
+                    )
+                }
+
                 val branch = value as? BranchNode ?: return component
                 val marker = if (branch.isCurrent) {
                     MyBundle.message("teamcity.current.branch.marker")
@@ -262,7 +280,7 @@ private class RemoteRunToolWindowPanel(
                     hasPullRequest = branch.pullRequest != null,
                     currentBranchMarker = marker,
                     background = component.background,
-                    toolTipText = (component as? JComponent)?.toolTipText,
+                    toolTip = branchRenderer.rowToolTip,
                     review = branch.reviewBadge,
                     pullRequestTitle = branch.pullRequest?.title,
                     pullRequestTitleForeground =
@@ -270,6 +288,8 @@ private class RemoteRunToolWindowPanel(
                     pullRequestTitleMatches = branch.pullRequest?.title?.let { title ->
                         remoteRunMatchingRanges(title, searchField.text)
                     },
+                    pinToolTipText =
+                        if (branch.isPinned) MyBundle.message("teamcity.window.pin.tooltip") else null,
                 )
             }
         }
@@ -561,17 +581,24 @@ private class RemoteRunToolWindowPanel(
         val repository = project.kotlinMonorepoRepository()
         val statusService = TeamCityBuildStatusService.getInstance(project)
         val pullRequestService = GitHubPullRequestService.getInstance(project)
-        val builds = mergeRememberedAndFetchedBuilds(
-            remembered = RememberedTeamCityBuildStore.getInstance(project).builds(),
-            fetched = statusService.fetchedBranchBuilds(),
-        )
+        val rememberedBuilds = RememberedTeamCityBuildStore.getInstance(project).builds()
+        val fetchedBuilds = statusService.fetchedBranchBuilds()
+        val builds = mergeRememberedAndFetchedBuilds(remembered = rememberedBuilds, fetched = fetchedBuilds)
         val localBranchNames = repository?.branches?.localBranches?.map { branch -> branch.name }.orEmpty()
+        val currentBranchName = repository?.currentBranch?.name
         val pullRequestsByBranch = pullRequestService.pullRequests()
         val content = TreeContent(
-            currentBranchName = repository?.currentBranch?.name,
+            currentBranchName = currentBranchName,
             localBranchNames = localBranchNames,
             launchProgress = TeamCityTestLaunchService.getInstance(project).launchProgress,
             builds = builds,
+            pinnedBuildIds = pinnedBuildIds(
+                remembered = rememberedBuilds,
+                fetched = fetchedBuilds,
+                requestedBranchNames = statusService.requestedBranchNames(),
+                currentBranchName = currentBranchName,
+                pullRequestsByBranch = pullRequestsByBranch,
+            ),
             failedTests = builds.mapNotNull { build ->
                 statusService.failedTests(build.buildId)?.let { failedTests -> build.buildId to failedTests }
             }.toMap(),
@@ -742,22 +769,28 @@ private class RemoteRunToolWindowPanel(
         val groupNodes = mutableMapOf<RemoteRunBranchGroup, BranchGroupNode>()
         for (branchName in orderedBranchNames) {
             val branchPullRequest = content.pullRequestsByBranch[branchName]
+            val branchBuilds = buildsByBranch[branchName].orEmpty()
             val branchNode = BranchNode(
                 branchName,
                 isCurrent = branchName == currentBranchName,
                 isRemoteOnly = branchName in content.remotePullRequestBranchNames,
                 pullRequest = branchPullRequest,
                 reviewBadge = branchPullRequest?.let(::pullRequestReviewBadge),
+                isPinned = branchBuilds.any { build -> build.buildId in content.pinnedBuildIds },
             )
             if (launchProgress != null && launchProgress.branchName == branchName) {
                 branchNode.add(PendingLaunchNode(launchProgress))
             }
 
-            buildsByBranch[branchName].orEmpty()
+            branchBuilds
                 .sortedByDescending { rememberedBuild -> rememberedBuild.launchTimestamp }
                 .forEach { rememberedBuild ->
                     val failedTests = content.failedTests[rememberedBuild.buildId]
-                    val buildNode = BuildNode(rememberedBuild, failedTests)
+                    val buildNode = BuildNode(
+                        rememberedBuild,
+                        failedTests,
+                        isPinned = rememberedBuild.buildId in content.pinnedBuildIds,
+                    )
                     groupFailedTestsByClass(failedTests?.tests.orEmpty()).forEach { testGroup ->
                         val sortedTests = testGroup.tests.sortedBy { failedTest -> failedTest.isMuted }
                         if (testGroup.classFqName == null) {
@@ -1289,6 +1322,16 @@ private class RemoteRunToolWindowPanel(
     }
 
     private inner class BuildsTreeCellRenderer : ColoredTreeCellRenderer() {
+        /**
+         * The tooltip of the row rendered last. Rows that are wrapped to show badges take it from here
+         * rather than from [getToolTipText], which no longer tells markup from text.
+         */
+        var rowToolTip: HtmlChunk? = null
+            private set(value) {
+                field = value
+                setToolTipText(value)
+            }
+
         override fun customizeCellRenderer(
             tree: JTree,
             value: Any,
@@ -1304,7 +1347,7 @@ private class RemoteRunToolWindowPanel(
                     append(value.group.text)
                     append("  ${value.childCount}", SimpleTextAttributes.GRAYED_ATTRIBUTES)
 
-                    toolTipText = null
+                    rowToolTip = null
                 }
 
                 is BranchNode -> {
@@ -1344,7 +1387,9 @@ private class RemoteRunToolWindowPanel(
                     } else {
                         ""
                     }
-                    toolTipText = pullRequestLine + remoteLine + MyBundle.message("teamcity.window.branch.tooltip")
+                    rowToolTip = remoteRunToolTip(
+                        pullRequestLine + remoteLine + MyBundle.message("teamcity.window.branch.tooltip")
+                    )
                 }
 
                 is BuildNode -> {
@@ -1386,14 +1431,14 @@ private class RemoteRunToolWindowPanel(
                         SimpleTextAttributes.GRAYED_ATTRIBUTES,
                     )
 
-                    toolTipText = buildTooltip(value.build, status, isScheduling)
+                    rowToolTip = remoteRunBuildToolTip(value.build, status, isScheduling)
                 }
 
                 is PendingLaunchNode -> {
                     icon = AnimatedIcon.Default.INSTANCE
                     append(value.progress.stepText, SimpleTextAttributes.GRAYED_ATTRIBUTES)
 
-                    toolTipText = MyBundle.message("teamcity.toolwindow.launch.in.progress")
+                    rowToolTip = remoteRunToolTip(MyBundle.message("teamcity.toolwindow.launch.in.progress"))
                 }
 
                 is FailedTestNode -> {
@@ -1407,7 +1452,7 @@ private class RemoteRunToolWindowPanel(
                     value.test.buildTypeName?.let { buildTypeName ->
                         append("  $buildTypeName", SimpleTextAttributes.GRAYED_ATTRIBUTES)
                     }
-                    toolTipText = MyBundle.message("teamcity.toolwindow.failed.test.tooltip")
+                    rowToolTip = remoteRunToolTip(MyBundle.message("teamcity.toolwindow.failed.test.tooltip"))
                 }
 
                 is FailedTestClassNode -> {
@@ -1417,7 +1462,7 @@ private class RemoteRunToolWindowPanel(
                         "  " + MyBundle.message("teamcity.build.tests.failed", value.testCount),
                         SimpleTextAttributes.GRAYED_ATTRIBUTES,
                     )
-                    toolTipText = MyBundle.message("teamcity.toolwindow.failed.test.class.tooltip")
+                    rowToolTip = remoteRunToolTip(MyBundle.message("teamcity.toolwindow.failed.test.class.tooltip"))
                 }
 
                 is MoreFailedTestsNode -> {
@@ -1426,7 +1471,7 @@ private class RemoteRunToolWindowPanel(
                         MyBundle.message("teamcity.build.tests.more", value.count),
                         SimpleTextAttributes.GRAYED_ATTRIBUTES
                     )
-                    toolTipText = MyBundle.message("teamcity.toolwindow.open.build.tooltip")
+                    rowToolTip = remoteRunToolTip(MyBundle.message("teamcity.toolwindow.open.build.tooltip"))
                 }
             }
         }
@@ -1478,35 +1523,42 @@ private class RemoteRunToolWindowPanel(
         }
     }
 
-    private fun buildTooltip(
-        build: RememberedTeamCityBuild,
-        status: TeamCityBuildStatus?,
-        isScheduling: Boolean
-    ): String {
-        val stateText = if (isScheduling) {
-            MyBundle.message("teamcity.build.state.scheduling")
-        } else {
-            when (status?.state) {
-                BuildState.QUEUED -> MyBundle.message("teamcity.build.state.queued")
-                BuildState.RUNNING -> MyBundle.message("teamcity.build.state.running")
-                BuildState.FINISHED -> MyBundle.message("teamcity.build.state.finished")
-                null -> MyBundle.message("teamcity.build.state.unknown")
-            }
-        }
+}
 
-        val tooltip =
-            MyBundle.message("teamcity.build.tooltip", build.branchName, stateText, status?.statusText.orEmpty())
-        val safeMergeLine = when {
-            build.isSafeMergeDryRun -> MyBundle.message("teamcity.build.tooltip.safe.merge.dry.run")
-            build.isSafeMerge -> MyBundle.message("teamcity.build.tooltip.safe.merge")
-            else -> null
-        }
-        val tooltipWithSafeMerge = safeMergeLine?.let { line -> "$line\n$tooltip" } ?: tooltip
+/**
+ * A tooltip showing [text] as it is, line breaks included: any markup in it is escaped.
+ */
+internal fun remoteRunToolTip(text: String): HtmlChunk = HtmlChunk.text(text).wrapWith("html")
 
-        return XmlStringUtil.wrapInHtml(
-            StringUtil.escapeXmlEntities(tooltipWithSafeMerge.trimEnd()).replace("\n", "<br>")
-        )
+/**
+ * The branch name and the status text come from TeamCity, so they must not be interpreted as HTML.
+ */
+internal fun remoteRunBuildToolTip(
+    build: RememberedTeamCityBuild,
+    status: TeamCityBuildStatus?,
+    isScheduling: Boolean,
+): HtmlChunk {
+    val stateText = if (isScheduling) {
+        MyBundle.message("teamcity.build.state.scheduling")
+    } else {
+        when (status?.state) {
+            BuildState.QUEUED -> MyBundle.message("teamcity.build.state.queued")
+            BuildState.RUNNING -> MyBundle.message("teamcity.build.state.running")
+            BuildState.FINISHED -> MyBundle.message("teamcity.build.state.finished")
+            null -> MyBundle.message("teamcity.build.state.unknown")
+        }
     }
+
+    val tooltip =
+        MyBundle.message("teamcity.build.tooltip", build.branchName, stateText, status?.statusText.orEmpty())
+    val safeMergeLine = when {
+        build.isSafeMergeDryRun -> MyBundle.message("teamcity.build.tooltip.safe.merge.dry.run")
+        build.isSafeMerge -> MyBundle.message("teamcity.build.tooltip.safe.merge")
+        else -> null
+    }
+    val tooltipWithSafeMerge = safeMergeLine?.let { line -> "$line\n$tooltip" } ?: tooltip
+
+    return remoteRunToolTip(tooltipWithSafeMerge.trimEnd())
 }
 
 internal fun aggregateBranchActionText(branchName: String?): String =
@@ -1523,9 +1575,13 @@ internal fun safeMergeDryRunBranchActionText(branchName: String?): String =
         MyBundle.message("teamcity.toolwindow.safe.merge.dry.run.branch.text", branchName)
     }
 
+/**
+ * Renders the rows with badges next to their text: the branches, and the pinned builds.
+ */
 internal class RemoteRunBranchCellRenderer(
     pullRequestIcon: Icon = AllIcons.Vcs.Vendors.Github,
     private val pullRequestStatusIcon: Icon? = null,
+    pinIcon: Icon = AllIcons.General.Pin_tab,
 ) {
     /**
      * Has its own tooltip in the row: the tree asks the rendered row for the tooltip at the
@@ -1533,7 +1589,7 @@ internal class RemoteRunBranchCellRenderer(
      */
     private val panel = object : JPanel() {
         override fun getToolTipText(event: MouseEvent): String? =
-            reviewToolTipTextAt(event.x) ?: super.getToolTipText(event)
+            badgeToolTipTextAt(event.x) ?: super.getToolTipText(event)
     }.apply {
         layout = HorizontalLayout(0)
         isOpaque = true
@@ -1553,6 +1609,10 @@ internal class RemoteRunBranchCellRenderer(
     private val currentBranchMarker = JBLabel().apply {
         isOpaque = false
     }
+    private val pinBadge = JBLabel(pinIcon).apply {
+        isOpaque = false
+        border = JBUI.Borders.emptyLeft(4)
+    }
 
     /**
      * Anyone can choose the title of a pull request, so it must not be interpreted as HTML, which,
@@ -1564,29 +1624,31 @@ internal class RemoteRunBranchCellRenderer(
     }
 
     /**
-     * The tooltip of [reviewBadge] in the row rendered last; one renderer renders every row.
+     * The tooltips of the badges in the row rendered last; one renderer renders every row.
      */
-    private var reviewToolTipText: String? = null
+    private val badgeToolTipTexts = mutableMapOf<JComponent, String>()
 
     /**
      * @param pullRequestTitleMatches the parts of [pullRequestTitle] the search matched, if any.
+     * @param pinToolTipText the tooltip of the pin icon, or null for a row that is not pinned.
      */
     fun render(
         branchComponent: Component,
         hasPullRequest: Boolean,
         currentBranchMarker: String?,
         background: Color?,
-        toolTipText: String?,
+        toolTip: HtmlChunk?,
         review: RemoteRunReviewBadge? = null,
         pullRequestTitle: String? = null,
         pullRequestTitleForeground: Color? = null,
         pullRequestTitleMatches: List<TextRange>? = null,
+        pinToolTipText: String? = null,
     ): JPanel {
         panel.removeAll()
         panel.background = background
         panel.isOpaque = background != null
-        panel.toolTipText = toolTipText
-        reviewToolTipText = null
+        panel.setToolTipText(toolTip)
+        badgeToolTipTexts.clear()
         pullRequestBadge.border =
             if (hasPullRequest && currentBranchMarker != null) JBUI.Borders.emptyLeft(4) else null
         panel.add(branchComponent)
@@ -1598,6 +1660,11 @@ internal class RemoteRunBranchCellRenderer(
             panel.add(this.currentBranchMarker)
         }
 
+        if (pinToolTipText != null) {
+            badgeToolTipTexts[pinBadge] = pinToolTipText
+            panel.add(pinBadge)
+        }
+
         if (hasPullRequest) {
             panel.add(pullRequestBadge)
             pullRequestStatusBadge.icon = pullRequestStatusIcon ?: githubPullRequestIcon()
@@ -1605,7 +1672,7 @@ internal class RemoteRunBranchCellRenderer(
 
             if (review != null) {
                 reviewBadge.icon = review.icon
-                reviewToolTipText = review.toolTipText
+                badgeToolTipTexts[reviewBadge] = review.toolTipText
                 panel.add(reviewBadge)
             }
 
@@ -1630,12 +1697,14 @@ internal class RemoteRunBranchCellRenderer(
      * The tree renders the hovered row before it asks for its tooltip, but does not lay the row
      * out; the badges sit at their preferred widths, so laying the row out again places them.
      */
-    private fun reviewToolTipTextAt(x: Int): String? {
-        val toolTipText = reviewToolTipText ?: return null
+    private fun badgeToolTipTextAt(x: Int): String? {
+        if (badgeToolTipTexts.isEmpty()) return null
 
         panel.size = panel.preferredSize
         panel.doLayout()
-        return toolTipText.takeIf { x >= reviewBadge.x && x < reviewBadge.x + reviewBadge.width }
+        return badgeToolTipTexts.entries
+            .firstOrNull { (badge, _) -> x >= badge.x && x < badge.x + badge.width }
+            ?.value
     }
 }
 
@@ -1895,6 +1964,28 @@ internal fun mergeRememberedAndFetchedBuilds(
     val rememberedBuildIds = remembered.map { build -> build.buildId }.toSet()
 
     return remembered + fetched.filterNot { build -> build.buildId in rememberedBuildIds }
+}
+
+/**
+ * The builds that are listed only because the user requested the builds of their branch: neither
+ * launched from the IDE nor fetched automatically, as the builds of the checked out branch and of
+ * the branches with a pull request are.
+ */
+internal fun pinnedBuildIds(
+    remembered: List<RememberedTeamCityBuild>,
+    fetched: List<RememberedTeamCityBuild>,
+    requestedBranchNames: Set<String>,
+    currentBranchName: String?,
+    pullRequestsByBranch: Map<String, BranchPullRequest>,
+): Set<String> {
+    val pinnedBranchNames = requestedBranchNames.filterTo(mutableSetOf()) { branchName ->
+        branchName != currentBranchName && branchName !in pullRequestsByBranch
+    }
+    val rememberedBuildIds = remembered.map { build -> build.buildId }.toSet()
+
+    return fetched.filter { build -> build.branchName in pinnedBranchNames }
+        .map { build -> build.buildId }
+        .toSet() - rememberedBuildIds
 }
 
 internal data class RemoteRunBranchTreePaths(

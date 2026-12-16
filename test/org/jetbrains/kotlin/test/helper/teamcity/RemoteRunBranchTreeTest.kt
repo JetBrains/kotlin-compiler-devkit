@@ -7,10 +7,14 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import com.intellij.openapi.actionSystem.Presentation
 import com.intellij.openapi.util.TextRange
+import com.intellij.openapi.util.text.HtmlChunk
 import com.intellij.ui.SimpleColoredComponent
 import com.intellij.ui.SimpleTextAttributes
 import com.intellij.util.ui.EmptyIcon
 import com.intellij.util.ui.JBUI
+import org.jetbrains.kotlin.test.helper.MyBundle
+import org.jetbrains.kotlin.test.helper.github.BranchPullRequest
+import org.jetbrains.kotlin.test.helper.github.MergedKotlinPullRequest
 import java.awt.Color
 import java.awt.event.MouseEvent
 import javax.swing.ImageIcon
@@ -114,7 +118,7 @@ class RemoteRunBranchTreeTest {
         )
         val review = RemoteRunReviewBadge(EmptyIcon.create(16), "Review tooltip")
 
-        val row = renderer.render(JLabel("branch"), true, null, null, "Branch tooltip", review)
+        val row = renderer.render(JLabel("branch"), true, null, null, HtmlChunk.text("Branch tooltip"), review)
         row.size = row.preferredSize
         row.doLayout()
         val reviewBadge = row.getComponent(3)
@@ -124,8 +128,78 @@ class RemoteRunBranchTreeTest {
         assertEquals("Branch tooltip", row.getToolTipText(mouseMovedTo(row, 1)))
 
         /* One renderer renders every row, so a row without review must not show the previous row's review. */
-        val rowWithoutReview = renderer.render(JLabel("branch"), true, null, null, "Branch tooltip")
+        val rowWithoutReview = renderer.render(JLabel("branch"), true, null, null, HtmlChunk.text("Branch tooltip"))
         assertEquals("Branch tooltip", rowWithoutReview.getToolTipText(mouseMovedTo(rowWithoutReview, reviewBadgeCenter)))
+    }
+
+    @Test
+    fun pinFollowsTheRowTextAndHasItsOwnTooltip() = onEdt {
+        val pinIcon = EmptyIcon.create(16)
+        val renderer = RemoteRunBranchCellRenderer(pinIcon = pinIcon)
+        val buildToolTip = HtmlChunk.text("Build tooltip")
+
+        val row = renderer.render(JLabel("build"), false, null, null, buildToolTip, pinToolTipText = "Pin tooltip")
+        row.size = row.preferredSize
+        row.doLayout()
+        val pinBadge = row.getComponent(1) as JLabel
+        val pinCenter = pinBadge.x + pinBadge.width / 2
+
+        assertEquals(2, row.componentCount)
+        assertEquals(pinIcon, pinBadge.icon)
+        assertEquals("Pin tooltip", row.getToolTipText(mouseMovedTo(row, pinCenter)))
+        assertEquals("Build tooltip", row.getToolTipText(mouseMovedTo(row, 1)))
+
+        /* One renderer renders every row, so a row without pin must not show the previous row's pin. */
+        val rowWithoutPin = renderer.render(JLabel("build"), false, null, null, buildToolTip)
+        assertEquals(1, rowWithoutPin.componentCount)
+        assertEquals("Build tooltip", rowWithoutPin.getToolTipText(mouseMovedTo(rowWithoutPin, pinCenter)))
+    }
+
+    @Test
+    fun buildTooltipIsHtmlThatEscapesTheTextsFromTeamCity() = onEdt {
+        val toolTip = remoteRunBuildToolTip(
+            build().copy(branchName = "<html><img src='https://example.com/a.png'>"),
+            status(BuildState.FINISHED, isSuccessful = false).copy(statusText = "Expected <b>Foo</b> & </html>"),
+            isScheduling = false,
+        )
+
+        /* The row shows the tooltip as it was built: neither escaped again nor unescaped. */
+        val row = RemoteRunBranchCellRenderer(pinIcon = EmptyIcon.create(16))
+            .render(JLabel("build"), false, null, null, toolTip, pinToolTipText = "Pin tooltip")
+        val shownToolTip = row.getToolTipText(mouseMovedTo(row, 1))
+
+        assertEquals(
+            "<html>Branch: &lt;html&gt;&lt;img src=&#39;https://example.com/a.png&#39;&gt;<br/>" +
+                    "State: ${MyBundle.message("teamcity.build.state.finished")}<br/>" +
+                    "Expected &lt;b&gt;Foo&lt;/b&gt; &amp; &lt;/html&gt;</html>",
+            shownToolTip,
+        )
+    }
+
+    @Test
+    fun onlyBuildsListedBecauseTheyWereRequestedArePinned() {
+        fun build(buildId: String, branchName: String) = build().copy(buildId = buildId, branchName = branchName)
+        val launched = build("launched", "requested")
+        val fetched = listOf(
+            launched,
+            build("requested", "requested"),
+            build("not-requested", "not-requested"),
+            build("current", "current"),
+            build("pull-request", "pull-request"),
+        )
+        val mergedPullRequest = BranchPullRequest.Merged(
+            MergedKotlinPullRequest("https://github.com/JetBrains/kotlin/pull/41", 41, "master", "Merged"),
+        )
+
+        val pinnedBuildIds = pinnedBuildIds(
+            remembered = listOf(launched),
+            fetched = fetched,
+            requestedBranchNames = setOf("requested", "current", "pull-request"),
+            currentBranchName = "current",
+            pullRequestsByBranch = mapOf("pull-request" to mergedPullRequest),
+        )
+
+        assertEquals(setOf("requested"), pinnedBuildIds)
     }
 
     @Test
