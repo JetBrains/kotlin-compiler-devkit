@@ -5,6 +5,7 @@ import com.intellij.openapi.fileEditor.FileEditor
 import com.intellij.openapi.fileEditor.TextEditor
 import com.intellij.openapi.fileEditor.impl.text.TextEditorProvider
 import com.intellij.openapi.util.Disposer
+import com.intellij.openapi.vfs.VirtualFile
 import org.jetbrains.kotlin.test.helper.allExtensions
 import org.jetbrains.kotlin.test.helper.getRelatedTestFiles
 
@@ -13,55 +14,37 @@ class PreviewEditorState(
     currentPreviewExtension: String?,
     private val parent: Disposable,
 ) {
+    /** The editors of the files related to the file of [baseEditor], without that file itself. */
     var previewEditors: List<FileEditor> = findPreviewEditors()
         private set
 
-    var currentPreviewIndex: Int = 0
-        private set(value) {
-            field = if (value !in previewEditors.indices) {
-                0
-            } else {
-                value
-            }
-        }
+    /** The editor of the related file shown in the split, or `null` if the split is closed. */
+    var currentPreview: FileEditor? =
+        previewEditors
+            .firstOrNull { it.file?.allExtensions == currentPreviewExtension }
+            // `foo.1.kt` is related to `foo.kt` and has the same extensions, but it's not what the user chose.
+            .takeIf { currentPreviewExtension != baseEditor.file?.allExtensions }
+        private set
 
-    init {
-        val indexByExtension = previewEditors.indexOfFirst { it.file?.allExtensions == currentPreviewExtension }
-        currentPreviewIndex = if (indexByExtension != -1) {
-            indexByExtension
-        } else {
-            previewEditors.indexOfFirst { it.file == baseEditor.file }
-        }
+    fun choosePreview(file: VirtualFile) {
+        currentPreview = previewEditors.firstOrNull { it.file == file } ?: return
     }
 
-    val currentPreview: FileEditor
-        get() = previewEditors.getOrNull(currentPreviewIndex) ?: run {
-            currentPreviewIndex = 0
-            baseEditor
-        }
-
-    val baseFileIsChosen: Boolean
-        get() = baseEditor.file == currentPreview.file
-
-    fun chooseNewEditor(editor: FileEditor) {
-        if (editor !in previewEditors) {
-            // TODO: log
-            return
-        }
-        currentPreviewIndex = previewEditors.indexOf(editor).takeIf { it in previewEditors.indices } ?: 0
+    fun closePreview() {
+        currentPreview = null
     }
 
     fun updatePreviewEditors() {
-        val chosenPreview = currentPreview
+        val chosenFile = currentPreview?.file
         previewEditors = findPreviewEditors()
-        currentPreviewIndex = previewEditors.indexOfFirst { it.file == chosenPreview.file }
+        currentPreview = previewEditors.firstOrNull { it.file == chosenFile }
     }
 
     private fun findPreviewEditors(): List<FileEditor> {
-        val file = baseEditor.file ?: return emptyList()
-        if (!file.isValid) return emptyList()
+        val baseFile = baseEditor.file ?: return emptyList()
+        if (!baseFile.isValid) return emptyList()
         val project = baseEditor.editor.project ?: return emptyList()
-        val relatedFiles = file.getRelatedTestFiles(project)
+        val relatedFiles = baseFile.getRelatedTestFiles(project).filter { it != baseFile }
 
         @Suppress("UselessCallOnNotNull")
         val currentByFile = previewEditors.orEmpty().associateBy { it.file }

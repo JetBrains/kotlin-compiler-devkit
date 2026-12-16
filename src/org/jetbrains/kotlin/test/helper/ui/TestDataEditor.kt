@@ -22,14 +22,19 @@ import com.intellij.openapi.vfs.*
 import com.intellij.openapi.wm.IdeFocusManager
 import com.intellij.pom.Navigatable
 import com.intellij.ui.JBSplitter
+import com.intellij.ui.components.JBLabel
 import com.intellij.util.SingleAlarm
 import com.intellij.util.messages.Topic
 import com.intellij.util.ui.JBUI
+import com.intellij.util.ui.UIUtil
 import org.jetbrains.kotlin.test.helper.actions.ChooseAdditionalFileAction
 import org.jetbrains.kotlin.test.helper.actions.GeneratedTestComboBoxAction
 import org.jetbrains.kotlin.test.helper.allExtensions
 import org.jetbrains.kotlin.test.helper.state.PreviewEditorState
 import org.jetbrains.kotlin.test.helper.ui.TestDataEditor.Companion.WRAPPED_COMPONENT_KEY
+import java.awt.BorderLayout
+import java.awt.event.ComponentAdapter
+import java.awt.event.ComponentEvent
 import java.beans.PropertyChangeEvent
 import java.beans.PropertyChangeListener
 import javax.swing.JComponent
@@ -52,18 +57,58 @@ class TestDataEditor(
         this,
     )
 
-    private lateinit var editorViewMode: EditorViewMode
-    lateinit var chooseAdditionalFileAction: ChooseAdditionalFileAction
+    private val editorViewMode: EditorViewMode
+        get() = if (previewEditorState.currentPreview == null) {
+            EditorViewMode.OnlyBaseEditor
+        } else {
+            EditorViewMode.BaseAndAdditionalEditor
+        }
+
+    private val chooseAdditionalFileAction = ChooseAdditionalFileAction(this, previewEditorState)
     private var isVerticalSplit = PropertiesComponent.getInstance().getBoolean(name + "SplitVertical", false)
 
     private var scrollSyncDisposable: Disposable? = null
     private var isSyncingScroll = false
 
+    private val baseFileLabel = JBLabel().apply { border = JBUI.Borders.empty(0, 8) }
+
+    private val relatedPane: EditorPane by lazy {
+        EditorPane().apply {
+            val fileToolbar = createToolbar("TestDataHelperToolbar_relatedFile", chooseAdditionalFileAction)
+            val actionsToolbar = createToolbar(
+                "TestDataHelperToolbar_relatedFileActions",
+                chooseAdditionalFileAction.diffAction,
+                ToggleSplitOrientationAction(),
+                chooseAdditionalFileAction.closeAction,
+            )
+            for (toolbar in listOf(fileToolbar, actionsToolbar)) {
+                toolbar.targetComponent = this
+                toolbar.isReservePlaceAutoPopupIcon = false
+            }
+            header.add(fileToolbar.component, BorderLayout.CENTER)
+            header.add(actionsToolbar.component, BorderLayout.EAST)
+        }
+    }
+
+    private val basePane: EditorPane by lazy {
+        EditorPane().apply {
+            header.add(baseFileLabel, BorderLayout.CENTER)
+            header.alignedWith = relatedPane.header
+            content = baseEditor.component
+            // The toolbars of the other header get their final height only after their first update.
+            relatedPane.header.addComponentListener(object : ComponentAdapter() {
+                override fun componentResized(e: ComponentEvent) {
+                    if (header.height != header.preferredSize.height) header.revalidate()
+                }
+            })
+        }
+    }
+
     private val splitter: JBSplitter by lazy {
         JBSplitter(isVerticalSplit, 0.5f, 0.15f, 0.85f).apply {
             splitterProportionKey = splitterProportionKey
-            firstComponent = baseEditor.component
-            secondComponent = previewEditorState.currentPreview.componentWithOwnFileEditorData()
+            firstComponent = basePane
+            secondComponent = relatedPane
             dividerWidth = 3
         }
     }
@@ -80,7 +125,8 @@ class TestDataEditor(
             isReservePlaceAutoPopupIcon = false
         }
 
-        val leftToolbar = createFileChooserToolbar().apply { updateConfig() }
+        val leftToolbar = createToolbar("TestDataHelperToolbar_left", chooseAdditionalFileAction.openAction)
+            .apply { updateConfig() }
         val rightToolbar = createTestRunToolbar().apply { updateConfig() }
         SplitToolbarPanel(leftToolbar, rightToolbar)
     }
@@ -103,37 +149,45 @@ class TestDataEditor(
         BaseAndAdditionalEditor;
     }
 
-    private fun createFileChooserToolbar(): ActionToolbar {
-        chooseAdditionalFileAction = ChooseAdditionalFileAction(this, previewEditorState)
-        return ActionManager
-            .getInstance()
-            .createActionToolbar(
-                "TestDataHelperToolbar_left",
-                DefaultActionGroup(
-                    chooseAdditionalFileAction,
-                    chooseAdditionalFileAction.diffAction,
-                    ToggleSplitOrientationAction()
-                ),
-                true
-            )
+    private fun createToolbar(place: String, vararg actions: AnAction): ActionToolbar =
+        ActionManager.getInstance().createActionToolbar(place, DefaultActionGroup(*actions), true)
+
+    /**
+     * Shows [file] in the split and remembers its kind for the test data files opened later.
+     */
+    fun openRelatedFile(file: VirtualFile) {
+        previewEditorState.choosePreview(file)
+        PropertiesComponent.getInstance().setValue(lastUsedPreviewPropertyName, file.allExtensions)
+        chooseAdditionalFileAction.selection = file
+        updatePreviewEditor()
     }
 
-    fun updatePreviewEditor() {
-        val viewMode = if (previewEditorState.baseFileIsChosen) {
-            EditorViewMode.OnlyBaseEditor
-        } else {
-            EditorViewMode.BaseAndAdditionalEditor
-        }
-        val previewComponent = previewEditorState.currentPreview.componentWithOwnFileEditorData()
-        splitter.secondComponent = previewComponent
-        editorViewMode = viewMode
-        PropertiesComponent.getInstance()
-            .setValue(
-                lastUsedPreviewPropertyName,
-                previewEditorState.currentPreview.file.allExtensions
-            )
-        baseEditor.component.isVisible = true
-        previewComponent.isVisible = editorViewMode == EditorViewMode.BaseAndAdditionalEditor
+    /**
+     * Closes the split. Test data files opened later start without a split, too.
+     */
+    fun closeRelatedFile() {
+        val wasFocused = UIUtil.isFocusAncestor(relatedPane)
+        previewEditorState.closePreview()
+        PropertiesComponent.getInstance().unsetValue(lastUsedPreviewPropertyName)
+        updatePreviewEditor()
+        if (wasFocused) requestFocus()
+    }
+
+    /**
+     * Updates the UI to [previewEditorState].
+     *
+     * This doesn't touch the remembered kind of the related file:
+     * opening a test without such a file must not affect the tests opened later.
+     */
+    private fun updatePreviewEditor() {
+        val isSplit = editorViewMode == EditorViewMode.BaseAndAdditionalEditor
+        relatedPane.content = previewEditorState.currentPreview?.componentWithOwnFileEditorData()
+        relatedPane.isVisible = isSplit
+        basePane.header.isVisible = isSplit
+        baseFileLabel.text = baseEditor.file?.let(chooseAdditionalFileAction::getVariantName)
+        splitter.revalidate()
+        splitter.repaint()
+        myToolbarWrapper.refresh()
         updateScrollSync()
     }
 
@@ -159,9 +213,11 @@ class TestDataEditor(
      * The fix is to add a lightweight wrapper for the second file's editor that overrides [PlatformCoreDataKeys.FILE_EDITOR].
      *
      * └── splitter
-     *     ├── main editor's component
-     *     └── wrapper panel ← [componentWithOwnFileEditorData] wrapper, answers "FILE_EDITOR = second editor"
-     *         └── second editor's component
+     *     ├── [basePane]
+     *     │   └── main editor's component
+     *     └── [relatedPane]
+     *         └── wrapper panel ← [componentWithOwnFileEditorData] wrapper, answers "FILE_EDITOR = second editor"
+     *             └── second editor's component
      *
      * The wrapper is cached using [WRAPPED_COMPONENT_KEY] user data key on [this].
      */
@@ -180,8 +236,6 @@ class TestDataEditor(
     private fun updateScrollSync() {
         scrollSyncDisposable?.let { Disposer.dispose(it) }
         scrollSyncDisposable = null
-
-        if (editorViewMode != EditorViewMode.BaseAndAdditionalEditor) return
 
         val previewEditor = previewEditorState.currentPreview as? TextEditor ?: return
         if (previewEditor.file?.extension != "kt") return
@@ -238,11 +292,6 @@ class TestDataEditor(
         "Split editors horizontally",
         AllIcons.Actions.SplitHorizontally
     ) {
-        override fun update(e: AnActionEvent) {
-            super.update(e)
-            e.presentation.isEnabledAndVisible = editorViewMode == EditorViewMode.BaseAndAdditionalEditor
-        }
-
         override fun isSelected(e: AnActionEvent): Boolean = isVerticalSplit
 
         override fun setSelected(e: AnActionEvent, state: Boolean) {
@@ -305,21 +354,23 @@ class TestDataEditor(
             baseEditor.setState(state.firstState)
         }
         if (state.secondState != null) {
-            this@TestDataEditor.previewEditorState.currentPreview.setState(state.secondState)
+            this@TestDataEditor.previewEditorState.currentPreview?.setState(state.secondState)
         }
         if (state.isVerticalSplit != null) {
             updateSplitOrientation(state.isVerticalSplit)
         }
         if (state.splitLayout != null) {
-            editorViewMode = state.splitLayout
             invalidateLayout()
         }
     }
 
     private fun invalidateLayout() {
         updatePreviewEditor()
-        myToolbarWrapper.refresh()
         myComponent.repaint()
+        requestFocus()
+    }
+
+    private fun requestFocus() {
         val focusComponent = preferredFocusedComponent
         if (focusComponent != null) {
             IdeFocusManager.findInstanceByComponent(focusComponent).requestFocus(focusComponent, true)
@@ -375,20 +426,20 @@ class TestDataEditor(
     override fun addPropertyChangeListener(listener: PropertyChangeListener) {
         baseEditor.addPropertyChangeListener(listener)
         val previewEditor = previewEditorState.currentPreview
-        previewEditor.addPropertyChangeListener(listener)
+        previewEditor?.addPropertyChangeListener(listener)
         val delegate = listenersGenerator.addListenerAndGetDelegate(listener)
         baseEditor.addPropertyChangeListener(delegate)
-        previewEditor.addPropertyChangeListener(delegate)
+        previewEditor?.addPropertyChangeListener(delegate)
     }
 
     override fun removePropertyChangeListener(listener: PropertyChangeListener) {
         baseEditor.removePropertyChangeListener(listener)
         val previewEditor = previewEditorState.currentPreview
-        previewEditor.removePropertyChangeListener(listener)
+        previewEditor?.removePropertyChangeListener(listener)
         val delegate = listenersGenerator.removeListenerAndGetDelegate(listener)
         if (delegate != null) {
             baseEditor.removePropertyChangeListener(delegate)
-            previewEditor.removePropertyChangeListener(delegate)
+            previewEditor?.removePropertyChangeListener(delegate)
         }
     }
 
@@ -401,9 +452,12 @@ class TestDataEditor(
         override fun canBeMergedWith(otherState: FileEditorState, level: FileEditorStateLevel): Boolean {
             return (otherState is MyFileEditorState
                     && otherState.isVerticalSplit == isVerticalSplit
-                    && (firstState == null || firstState.canBeMergedWith(otherState.firstState!!, level))
-                    && (secondState == null || secondState.canBeMergedWith(otherState.secondState!!, level)))
+                    && canBeMerged(firstState, otherState.firstState, level)
+                    && canBeMerged(secondState, otherState.secondState, level))
         }
+
+        private fun canBeMerged(state: FileEditorState?, otherState: FileEditorState?, level: FileEditorStateLevel): Boolean =
+            state == null || otherState != null && state.canBeMergedWith(otherState, level)
     }
 
     private fun registerListener(fileSystem: VirtualFileSystem) {
@@ -482,7 +536,7 @@ class TestDataEditor(
         return MyFileEditorState(
             editorViewMode,
             baseEditor.getState(level),
-            previewEditorState.currentPreview.getState(level),
+            previewEditorState.currentPreview?.getState(level),
             isVerticalSplit
         )
     }

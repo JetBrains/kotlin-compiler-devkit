@@ -3,6 +3,11 @@
 # Changelog
 
 ## 1.0.156
+- Rework the split of the test data editor: each side has a header with the suffix of its file, and the controls of the
+  related file (choose, diff, orientation, close) are right above it. While the split is closed, related files can be
+  opened with "Related Files" next to the test controls.
+- Keep the last used kind of related file when opening a test that doesn't have one, and close the split instead of
+  showing another file when the related file is deleted.
 - Add an experimental option to nest the variants of a test data file under its main file in the Project View: `foo.txt`,
   `foo.fir.txt` and `foo.ll.kt` show up as children of `foo.kt`. It is off by default; turn it on with the
   `kotlin.compiler.devkit.project.view.nest.test.data.variants` registry key. It applies to the directories under the

@@ -17,7 +17,7 @@ are stored per project in `.idea/kotlinTestDataPluginTestDataPaths.xml`.
 ![Settings](pic/settings.png)
 
 The plugin identifies related test files using the following convention: for a test file named `someName.kt`, all files
-that begin with `someName.` are considered related and will appear in the left combo box of the split mode view.
+that begin with `someName.` are considered related and can be opened next to it in a split.
 You can configure the plugin to search for related files in additional locations beyond the test file's directory.
 This feature is particularly useful when working with Kotlin/JS tests, where you might want to view generated code
 alongside the test file.
@@ -41,8 +41,10 @@ toolbar.
 
 When opening a test data file, the special editor can be opened using the tabs in the bottom left (1).
 
-It allows opening a related file in a split view in addition to the main file (2).
-The button with the arrows will open a diff between the two files.
+It allows opening a related file in a split view in addition to the main file: choose it under "Related Files" in the
+toolbar. Above each side of the split there is a header with the suffix of its file. The header of the related file also
+lets you switch to another related file, open a diff between the two files, change the orientation of the split and close
+it. The chosen kind of file, e.g. `.ll.kt`, is also opened for other tests that have one, until you close the split.
 
 In the top right, a toolbar (3) can be found that offers the following features:
 

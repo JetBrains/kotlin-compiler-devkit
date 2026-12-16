@@ -17,13 +17,13 @@ class SplitToolbarPanel(
     val hg = layout.createSequentialGroup()
     val vg = layout.createParallelGroup(GroupLayout.Alignment.TRAILING)
     hg.apply {
-      addComponent(leftToolbar.component, GroupLayout.DEFAULT_SIZE, GroupLayout.PREFERRED_SIZE, GroupLayout.PREFERRED_SIZE)
       addComponent(filler, 0, 0, 50000)
+      addComponent(leftToolbar.component, GroupLayout.DEFAULT_SIZE, GroupLayout.PREFERRED_SIZE, GroupLayout.PREFERRED_SIZE)
       addComponent(rightToolbar.component, GroupLayout.DEFAULT_SIZE, GroupLayout.PREFERRED_SIZE, GroupLayout.PREFERRED_SIZE)
     }
     vg.apply {
-      addComponent(leftToolbar.component)
       addComponent(filler)
+      addComponent(leftToolbar.component)
       addComponent(rightToolbar.component)
     }
     layout.setHorizontalGroup(hg)
@@ -33,6 +33,7 @@ class SplitToolbarPanel(
   }
 
   fun refresh() {
+    leftToolbar.updateActionsAsync()
     rightToolbar.updateActionsAsync()
   }
 }
