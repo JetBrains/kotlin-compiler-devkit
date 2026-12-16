@@ -10,6 +10,7 @@ import org.jetbrains.plugins.github.api.data.GHReactable
 import org.jetbrains.plugins.github.api.data.pullrequest.GHPullRequest
 import org.jetbrains.plugins.github.api.data.pullrequest.GHPullRequestMergeableState
 import org.jetbrains.plugins.github.api.data.pullrequest.GHPullRequestReviewDecision
+import org.jetbrains.plugins.github.api.data.pullrequest.GHPullRequestShort
 import org.jetbrains.plugins.github.api.data.pullrequest.GHPullRequestState
 import java.net.URI
 import java.net.URLDecoder
@@ -82,6 +83,19 @@ class GitHubPullRequestSourceTest : BasePlatformTestCase() {
 
     fun testAMissingPullRequestIsAnInvalidResponse() {
         assertEquals(OpenKotlinPullRequestResult.InvalidResponse, null.toOpenKotlinPullRequestResult("any"))
+    }
+
+    fun testCountsTheReviewThreadsThatAreNeitherResolvedNorOutdated() {
+        val result = pullRequest(
+            reviewThreads = listOf(
+                GHPullRequestShort.ReviewThreadDetails(isResolved = false, isOutdated = false),
+                GHPullRequestShort.ReviewThreadDetails(isResolved = false, isOutdated = false),
+                GHPullRequestShort.ReviewThreadDetails(isResolved = true, isOutdated = false),
+                GHPullRequestShort.ReviewThreadDetails(isResolved = false, isOutdated = true),
+            ),
+        ).toOpenKotlinPullRequestResult("sellmair/remote-run")
+
+        assertEquals(2, (result as OpenKotlinPullRequestResult.Found).pullRequest.unresolvedThreadCount)
     }
 
     fun testADifferentHeadBranchIsAnInvalidResponse() {
@@ -157,6 +171,7 @@ class GitHubPullRequestSourceTest : BasePlatformTestCase() {
         headRepository: String? = "JetBrains/kotlin",
         baseRepository: String? = "JetBrains/kotlin",
         url: String = "https://github.com/JetBrains/kotlin/pull/42",
+        reviewThreads: List<GHPullRequestShort.ReviewThreadDetails> = emptyList(),
     ): GHPullRequest = GHPullRequest(
         id = "pull-request-id",
         url = url,
@@ -170,7 +185,7 @@ class GitHubPullRequestSourceTest : BasePlatformTestCase() {
         assignees = GraphQLNodesDTO(),
         labels = GraphQLNodesDTO(),
         reviewRequests = GraphQLNodesDTO(),
-        reviewThreads = GraphQLNodesDTO(),
+        reviewThreads = GraphQLNodesDTO(reviewThreads),
         reviews = GraphQLNodesDTO(),
         reviewDecision = GHPullRequestReviewDecision.APPROVED,
         mergeable = GHPullRequestMergeableState.MERGEABLE,

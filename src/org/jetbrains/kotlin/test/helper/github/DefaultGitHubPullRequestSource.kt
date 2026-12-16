@@ -360,7 +360,9 @@ internal fun GHPullRequest?.toOpenKotlinPullRequestResult(branchName: String): O
     if (url != kotlinPullRequestUrl(number)) return OpenKotlinPullRequestResult.InvalidResponse
     if (!gitCommitShaPattern.matches(headRefOid)) return OpenKotlinPullRequestResult.InvalidResponse
 
-    return OpenKotlinPullRequestResult.Found(OpenKotlinPullRequest(url, headRefOid, number, title))
+    return OpenKotlinPullRequestResult.Found(
+        OpenKotlinPullRequest(url, headRefOid, number, title, unresolvedReviewThreadsCount)
+    )
 }
 
 private const val PULL_REQUESTS_PER_PAGE = 100

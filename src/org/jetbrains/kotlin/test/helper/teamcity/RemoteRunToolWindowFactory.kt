@@ -290,6 +290,8 @@ private class RemoteRunToolWindowPanel(
                     },
                     pinToolTipText =
                         if (branch.isPinned) MyBundle.message("teamcity.window.pin.tooltip") else null,
+                    unresolvedThreadCount =
+                        (branch.pullRequest as? BranchPullRequest.Open)?.pullRequest?.unresolvedThreadCount ?: 0,
                 )
             }
         }
@@ -1564,6 +1566,11 @@ internal class RemoteRunBranchCellRenderer(
         isOpaque = false
         border = JBUI.Borders.emptyLeft(2)
     }
+    private val unresolvedThreadsBadge = JBLabel(AllIcons.General.Balloon).apply {
+        isOpaque = false
+        border = JBUI.Borders.emptyLeft(2)
+        iconTextGap = JBUI.scale(2)
+    }
     private val currentBranchMarker = JBLabel().apply {
         isOpaque = false
     }
@@ -1590,6 +1597,7 @@ internal class RemoteRunBranchCellRenderer(
     /**
      * @param pullRequestTitleMatches the parts of [pullRequestTitle] the search matched, if any.
      * @param pinToolTipText the tooltip of the pin icon, or null for a row that is not pinned.
+     * @param unresolvedThreadCount shown next to the review icon unless it is 0.
      */
     fun render(
         branchComponent: Component,
@@ -1602,6 +1610,7 @@ internal class RemoteRunBranchCellRenderer(
         pullRequestTitleForeground: Color? = null,
         pullRequestTitleMatches: List<TextRange>? = null,
         pinToolTipText: String? = null,
+        unresolvedThreadCount: Int = 0,
     ): JPanel {
         panel.removeAll()
         panel.background = background
@@ -1634,10 +1643,20 @@ internal class RemoteRunBranchCellRenderer(
                 panel.add(reviewBadge)
             }
 
+            if (unresolvedThreadCount > 0) {
+                unresolvedThreadsBadge.text = unresolvedThreadCount.toString()
+                unresolvedThreadsBadge.font = branchComponent.font
+                unresolvedThreadsBadge.foreground = pullRequestTitleForeground
+                badgeToolTipTexts[unresolvedThreadsBadge] =
+                    MyBundle.message("teamcity.window.branch.unresolved.threads.tooltip", unresolvedThreadCount)
+                panel.add(unresolvedThreadsBadge)
+            }
+
             if (!pullRequestTitle.isNullOrBlank()) {
                 pullRequestTitleComponent.clear()
-                /* The review icons have enough empty space around them, unlike the pull request icon. */
-                pullRequestTitleComponent.border = if (review == null) JBUI.Borders.emptyLeft(4) else null
+                /* Only the review icons have enough empty space around them to need no indent. */
+                val followsReviewIcon = review != null && unresolvedThreadCount == 0
+                pullRequestTitleComponent.border = if (followsReviewIcon) null else JBUI.Borders.emptyLeft(4)
                 pullRequestTitleComponent.font = branchComponent.font
                 SpeedSearchUtil.appendColoredFragments(
                     pullRequestTitleComponent,

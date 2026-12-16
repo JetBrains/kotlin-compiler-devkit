@@ -98,6 +98,9 @@ follows it until it finishes. It is the same run a GitHub `/dry-run` comment or 
   A branch without an open pull request whose latest pull request is merged shows a purple circle instead, and hovering
   it names the branch the pull request was merged into ("Merged into master"). An open pull request always wins, and a
   branch whose latest pull request was closed without merging shows no pull request at all.
+- A speech bubble after the status icon shows the number of unresolved review threads of an open pull request; it is
+  hidden when there are none. Like the GitHub plugin, it looks at the latest 100 threads and does not count outdated
+  ones, i.e. those on code that has changed since.
 - The context menu of a branch with an open pull request also offers "Dry Run" and "Safe Merge", which comment
   `/dry-run` and `/safe-merge` on the pull request for the `kotlin-safemerge` bot: a dry run runs the test pipeline
   with the changes rebased on the latest master, a safe merge rebase-merges the pull request. "Safe Merge" is offered

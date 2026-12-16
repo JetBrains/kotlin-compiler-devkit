@@ -32,7 +32,19 @@ internal fun kotlinPullRequestCompareUrl(branchName: String): String {
     return "https://$GITHUB_URL/$GITHUB_KOTLIN_REPOSITORY/compare/master...$encodedBranchName"
 }
 
-internal data class OpenKotlinPullRequest(val url: String, val headSha: String, val number: Long, val title: String)
+/**
+ * An open pull request of a branch.
+ *
+ * @property unresolvedThreadCount how many of the latest 100 review threads are neither resolved nor
+ * outdated, as the GitHub plugin counts them.
+ */
+internal data class OpenKotlinPullRequest(
+    val url: String,
+    val headSha: String,
+    val number: Long,
+    val title: String,
+    val unresolvedThreadCount: Int = 0,
+)
 
 internal sealed interface OpenKotlinPullRequestResult {
     data class Found(val pullRequest: OpenKotlinPullRequest) : OpenKotlinPullRequestResult

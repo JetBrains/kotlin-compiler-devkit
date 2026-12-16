@@ -139,6 +139,36 @@ class RemoteRunBranchTreeTest {
     }
 
     @Test
+    fun unresolvedThreadsAreCountedBetweenTheReviewBadgeAndTheTitle() = onEdt {
+        val renderer = RemoteRunBranchCellRenderer(pullRequestIcon = EmptyIcon.create(16))
+        val review = RemoteRunReviewBadge(EmptyIcon.create(16), "Review tooltip")
+        fun render(unresolvedThreadCount: Int, hasPullRequest: Boolean = true) = renderer.render(
+            JLabel("branch"), hasPullRequest, null, null, null, review, "Title",
+            unresolvedThreadCount = unresolvedThreadCount,
+        )
+
+        fun toolTipOfThreads(unresolvedThreadCount: Int): String? {
+            val row = render(unresolvedThreadCount)
+            row.size = row.preferredSize
+            row.doLayout()
+            val badge = row.getComponent(3) as JLabel
+            assertEquals(unresolvedThreadCount.toString(), badge.text)
+            return row.getToolTipText(mouseMovedTo(row, badge.x + badge.width / 2))
+        }
+
+        assertEquals("1 unresolved review thread, not counting outdated ones", toolTipOfThreads(1))
+        assertEquals("12 unresolved review threads, not counting outdated ones", toolTipOfThreads(12))
+
+        val row = render(unresolvedThreadCount = 12)
+        assertEquals(5, row.componentCount)
+        assertEquals(JBUI.scale(4), (row.components.last() as SimpleColoredComponent).insets.left)
+
+        /* One renderer renders every row, so a row without threads must not show the previous row's count. */
+        assertEquals(4, render(unresolvedThreadCount = 0).componentCount)
+        assertEquals(1, render(unresolvedThreadCount = 12, hasPullRequest = false).componentCount)
+    }
+
+    @Test
     fun pinFollowsTheRowTextAndHasItsOwnTooltip() = onEdt {
         val pinIcon = EmptyIcon.create(16)
         val renderer = RemoteRunBranchCellRenderer(pinIcon = pinIcon)
