@@ -103,6 +103,13 @@ class RemoteRunToolWindowFactory : ToolWindowFactory, DumbAware {
 
 /**
  * One branch group in the tree.
+ */
+private class BranchGroupNode(val group: RemoteRunBranchGroup) : DefaultMutableTreeNode(group) {
+    override fun isLeaf(): Boolean = false
+}
+
+/**
+ * One branch under its group.
  *
  * @property isRemoteOnly whether the branch is listed only for the user's own pull request and does not exist locally.
  * @property pullRequest the open or merged pull request of the branch.
@@ -176,10 +183,10 @@ private data class TreeContent(
 
 /**
  * The Remote Run tool window body: all local branches and their TeamCity builds grouped by branch —
- * remembered launches plus the aggregate builds fetched for the branches — with the currently checked
- * out branch pinned first, then the others by the status of their pull request; see
- * [orderRemoteRunBranchNames]. Branches of the user's own open pull requests are listed even when
- * they do not exist locally.
+ * remembered launches plus the aggregate builds fetched for the branches. The branches are grouped by
+ * the status of their pull request, see [RemoteRunBranchGroup], with the currently checked out branch
+ * first in its group; see [orderRemoteRunBranchNames]. Branches of the user's own open pull requests
+ * are listed even when they do not exist locally.
  *
  * Build statuses come from [TeamCityBuildStatusService]'s cache, which polls only while this
  * tool window is visible; status changes merely repaint the tree, structure changes rebuild it.
@@ -193,9 +200,11 @@ private class RemoteRunToolWindowPanel(
 
     private val treeModel = DefaultTreeModel(DefaultMutableTreeNode("Remote Run"))
     private val tree = Tree(treeModel)
-    private val branchExpansionState = RemoteRunBranchExpansionState(tree) { path ->
-        (path.lastPathComponent as? BranchNode)?.branchName
-    }
+    private val branchExpansionState = RemoteRunBranchExpansionState(
+        tree,
+        groupForPath = { path -> (path.lastPathComponent as? BranchGroupNode)?.group },
+        branchNameForPath = { path -> (path.lastPathComponent as? BranchNode)?.branchName },
+    )
     private val searchField = SearchTextField(false)
     private val elapsedTimeTimer = Timer(1_000) { tree.repaint() }
     private val fetchStatusLabel = JBLabel()
@@ -546,7 +555,7 @@ private class RemoteRunToolWindowPanel(
 
     /**
      * Rebuilds the tree when its content changed (git repository changes fire often).
-     * Selection and collapsed branches survive the rebuild.
+     * Selection, collapsed groups and expanded branches survive the rebuild.
      */
     private fun rebuildTreeModel() {
         val repository = project.kotlinMonorepoRepository()
@@ -580,6 +589,7 @@ private class RemoteRunToolWindowPanel(
 
         val selectedBuildId = selectedBuild()?.buildId
         val selectedBranchName = selectedBranchName()
+        val selectedGroup = (tree.selectionPath?.lastPathComponent as? BranchGroupNode)?.group
         val selectedFailedTests = selectedFailedTestNodes().map { node -> node.build.buildId to node.test }
         val selectedFailedTestClasses =
             selectedFailedTestClassNodes().map { node -> node.build.buildId to node.classFqName }
@@ -596,7 +606,8 @@ private class RemoteRunToolWindowPanel(
             }
         }.toSet()
 
-        branchExpansionState.restoreAfterRebuild {
+        /* While filtering, every group is open, so that no match is hidden. */
+        branchExpansionState.restoreAfterRebuild(showAllGroups = content.filterText.isNotBlank()) {
             treeModel.setRoot(createRootNode(content))
             val root = treeModel.root as DefaultMutableTreeNode
             tree.expandPath(TreePath(root.path))
@@ -633,13 +644,22 @@ private class RemoteRunToolWindowPanel(
             }
         }
 
-        restoreSelection(selectedBuildId, selectedBranchName, selectedFailedTests, selectedFailedTestClasses)
+        restoreSelection(
+            selectedBuildId,
+            selectedBranchName,
+            selectedGroup,
+            selectedFailedTests,
+            selectedFailedTestClasses,
+        )
     }
 
-    private fun branchNodes(): List<BranchNode> {
+    private fun branchGroupNodes(): List<BranchGroupNode> {
         val root = treeModel.root as DefaultMutableTreeNode
-        return root.children().toList().filterIsInstance<BranchNode>()
+        return root.children().toList().filterIsInstance<BranchGroupNode>()
     }
+
+    private fun branchNodes(): List<BranchNode> =
+        branchGroupNodes().flatMap { groupNode -> groupNode.children().toList().filterIsInstance<BranchNode>() }
 
     private fun branchTreePaths(): List<RemoteRunBranchTreePaths> =
         branchNodes().map { branchNode ->
@@ -651,14 +671,22 @@ private class RemoteRunToolWindowPanel(
 
     /**
      * Restores the selection after a rebuild: every selected failed test and failed test class that
-     * still exists — falling back to the selected build row, then the selected branch.
+     * still exists — falling back to the selected build row, then the selected branch — or the
+     * selected group.
      */
     private fun restoreSelection(
         selectedBuildId: String?,
         selectedBranchName: String?,
+        selectedGroup: RemoteRunBranchGroup?,
         selectedFailedTests: List<Pair<String, FailedTest>>,
         selectedFailedTestClasses: List<Pair<String, String>>,
     ) {
+        if (selectedGroup != null) {
+            val groupNode = branchGroupNodes().firstOrNull { node -> node.group == selectedGroup } ?: return
+            tree.selectionPath = TreePath(groupNode.path)
+            return
+        }
+
         val restoredTestNodes = selectedFailedTests.mapNotNull { (buildId, test) -> failedTestNode(buildId, test) }
         val restoredClassNodes =
             selectedFailedTestClasses.mapNotNull { (buildId, classFqName) -> failedTestClassNode(buildId, classFqName) }
@@ -711,6 +739,7 @@ private class RemoteRunToolWindowPanel(
         }
 
         val root = DefaultMutableTreeNode("Remote Run")
+        val groupNodes = mutableMapOf<RemoteRunBranchGroup, BranchGroupNode>()
         for (branchName in orderedBranchNames) {
             val branchPullRequest = content.pullRequestsByBranch[branchName]
             val branchNode = BranchNode(
@@ -759,7 +788,9 @@ private class RemoteRunToolWindowPanel(
                         ?.let { remainingCount -> buildNode.add(MoreFailedTestsNode(rememberedBuild, remainingCount)) }
                     branchNode.add(buildNode)
                 }
-            root.add(branchNode)
+            /* The branches are ordered by group, so the groups are added in order, too. */
+            val group = remoteRunBranchGroup(branchPullRequest)
+            groupNodes.getOrPut(group) { BranchGroupNode(group).also(root::add) }.add(branchNode)
         }
 
         return root
@@ -1268,6 +1299,14 @@ private class RemoteRunToolWindowPanel(
             hasFocus: Boolean,
         ) {
             when (value) {
+                is BranchGroupNode -> {
+                    icon = value.group.icon
+                    append(value.group.text)
+                    append("  ${value.childCount}", SimpleTextAttributes.GRAYED_ATTRIBUTES)
+
+                    toolTipText = null
+                }
+
                 is BranchNode -> {
                     icon = branchIcon(value)
                     val branchNameAttributes =
@@ -1744,19 +1783,36 @@ private fun bestMatchingBranchName(
  * The groups the branches are listed in, in this order: first the pull requests whose next step is
  * up to their author, the closest to being merged first, then the ones waiting for somebody else,
  * then the finished ones. The groups of open pull requests match the review icons of the rows.
+ *
+ * @property icon the status icon the branches of the group show, if they show one.
  */
-private enum class RemoteRunBranchGroup {
-    READY_TO_MERGE,
-    CHANGES_REQUESTED,
-    MISSING_REVIEWER,
-    MISSING_CODE_OWNERS_COMMENT,
-    AWAITING_REVIEW,
-    UNKNOWN_REVIEW,
-    MERGED,
-    NO_PULL_REQUEST,
+internal enum class RemoteRunBranchGroup(val text: String, val icon: Icon?) {
+    READY_TO_MERGE(
+        MyBundle.message("teamcity.toolwindow.group.ready.to.merge"),
+        CodeOwnersReviewIcons.Approved,
+    ),
+    CHANGES_REQUESTED(
+        MyBundle.message("teamcity.toolwindow.group.changes.requested"),
+        CodeOwnersReviewIcons.ChangesRequested,
+    ),
+    MISSING_REVIEWER(
+        MyBundle.message("teamcity.toolwindow.group.missing.reviewers"),
+        CodeOwnersReviewIcons.MissingReviewer,
+    ),
+    MISSING_CODE_OWNERS_COMMENT(
+        MyBundle.message("teamcity.toolwindow.group.missing.comment"),
+        CodeOwnersReviewIcons.MissingComment,
+    ),
+    AWAITING_REVIEW(
+        MyBundle.message("teamcity.toolwindow.group.awaiting.review"),
+        CodeOwnersReviewIcons.AwaitingReview,
+    ),
+    UNKNOWN_REVIEW(MyBundle.message("teamcity.toolwindow.group.unknown.review"), icon = null),
+    MERGED(MyBundle.message("teamcity.toolwindow.group.merged"), CodeOwnersReviewIcons.Merged),
+    NO_PULL_REQUEST(MyBundle.message("teamcity.toolwindow.group.no.pull.request"), icon = null),
 }
 
-private fun remoteRunBranchGroup(pullRequest: BranchPullRequest?): RemoteRunBranchGroup = when (pullRequest) {
+internal fun remoteRunBranchGroup(pullRequest: BranchPullRequest?): RemoteRunBranchGroup = when (pullRequest) {
     null -> RemoteRunBranchGroup.NO_PULL_REQUEST
     is BranchPullRequest.Merged -> RemoteRunBranchGroup.MERGED
     is BranchPullRequest.Open -> when (pullRequest.codeOwnersReview?.let(::codeOwnersReviewIndicator)) {
@@ -1770,9 +1826,9 @@ private fun remoteRunBranchGroup(pullRequest: BranchPullRequest?): RemoteRunBran
 }
 
 /**
- * The current branch comes first, then the others by the status of their pull request, see
- * [RemoteRunBranchGroup]. Every group starts with the pending launch and the branches with runs,
- * the latest run first, followed by the remaining local branches and the remote ones, each by name.
+ * Orders the branches by the status of their pull request, see [RemoteRunBranchGroup]. Every group
+ * starts with the current branch, the pending launch and the branches with runs, the latest run
+ * first, followed by the remaining local branches and the remote ones, each by name.
  */
 internal fun orderRemoteRunBranchNames(
     currentBranchName: String?,
@@ -1803,17 +1859,17 @@ internal fun orderRemoteRunBranchNames(
         .sorted()
         .toList()
 
-    val otherBranches = buildList {
+    val branchNames = buildList {
+        currentBranchName?.let(::add)
         addAll(branchesWithBuilds)
         addAll(otherLocalBranches)
         addAll(remotePullRequestBranchNames.sorted())
     }
 
-    return buildList {
-        currentBranchName?.let(::add)
-        /* The sort is stable, so it keeps the order within every group. */
-        addAll(otherBranches.sortedBy { branchName -> remoteRunBranchGroup(pullRequestsByBranch[branchName]) })
-    }.distinct().filterNot { branchName -> branchName == MASTER_BRANCH_NAME }
+    /* The sort is stable, so it keeps the order within every group. */
+    return branchNames.distinct()
+        .filterNot { branchName -> branchName == MASTER_BRANCH_NAME }
+        .sortedBy { branchName -> remoteRunBranchGroup(pullRequestsByBranch[branchName]) }
 }
 
 /**
@@ -1847,27 +1903,48 @@ internal data class RemoteRunBranchTreePaths(
     val nestedPaths: List<TreePath> = emptyList(),
 )
 
+/**
+ * Remembers which branches are expanded and which of the groups containing them are collapsed, across
+ * rebuilds of the tree: branches start collapsed, groups start expanded.
+ *
+ * @param groupForPath the group shown by the row at the path, or null for rows of other kinds.
+ * @param branchNameForPath the branch shown by the row at the path, or null for rows of other kinds.
+ */
 internal class RemoteRunBranchExpansionState(
     private val tree: JTree,
+    private val groupForPath: (TreePath) -> RemoteRunBranchGroup? = { null },
     private val branchNameForPath: (TreePath) -> String?,
 ) {
     private val expandedBranchNames = mutableSetOf<String>()
+    private val collapsedGroups = mutableSetOf<RemoteRunBranchGroup>()
     private var isRestoringTree = false
+
+    /**
+     * While every group is shown regardless of [collapsedGroups], collapsing one is not remembered.
+     */
+    private var areAllGroupsShown = false
 
     init {
         tree.addTreeExpansionListener(object : TreeExpansionListener {
             override fun treeExpanded(event: TreeExpansionEvent) {
-                if (!isRestoringTree) branchNameForPath(event.path)?.let { branchName ->
-                    setExpanded(branchName, true)
-                }
+                rememberExpansion(event.path, isExpanded = true)
             }
 
             override fun treeCollapsed(event: TreeExpansionEvent) {
-                if (!isRestoringTree) branchNameForPath(event.path)?.let { branchName ->
-                    setExpanded(branchName, false)
-                }
+                rememberExpansion(event.path, isExpanded = false)
             }
         })
+    }
+
+    private fun rememberExpansion(path: TreePath, isExpanded: Boolean) {
+        if (isRestoringTree) return
+
+        branchNameForPath(path)?.let { branchName -> setExpanded(branchName, isExpanded) }
+
+        val group = groupForPath(path)
+        if (group != null && !areAllGroupsShown) {
+            if (isExpanded) collapsedGroups.remove(group) else collapsedGroups.add(group)
+        }
     }
 
     fun isExpanded(branchName: String): Boolean = branchName in expandedBranchNames
@@ -1876,34 +1953,74 @@ internal class RemoteRunBranchExpansionState(
         if (isExpanded) expandedBranchNames.add(branchName) else expandedBranchNames.remove(branchName)
     }
 
+    /**
+     * Expands the branches along with the groups containing them.
+     */
     fun expandBranches(branches: List<RemoteRunBranchTreePaths>) {
+        groupPaths(branches).mapNotNull(groupForPath).forEach(collapsedGroups::remove)
         setBranchesExpanded(branches, isExpanded = true)
     }
 
+    /**
+     * Collapses the branches, but keeps the groups containing them as they are.
+     */
     fun collapseBranches(branches: List<RemoteRunBranchTreePaths>) {
+        val closedGroupPaths = groupPaths(branches).filterNot(tree::isExpanded)
         setBranchesExpanded(branches, isExpanded = false)
+        whileRestoringTree { closedGroupPaths.forEach(tree::collapsePath) }
     }
 
     private fun setBranchesExpanded(branches: List<RemoteRunBranchTreePaths>, isExpanded: Boolean) {
         val root = tree.model.root as DefaultMutableTreeNode
         tree.expandPath(TreePath(root.path))
 
-        branches.forEach { branchPaths ->
-            setExpanded(branchPaths.branchName, isExpanded)
-            if (isExpanded) tree.expandPath(branchPaths.branchPath) else tree.collapsePath(branchPaths.branchPath)
+        whileRestoringTree {
+            branches.forEach { branchPaths ->
+                setExpanded(branchPaths.branchName, isExpanded)
+                if (isExpanded) tree.expandPath(branchPaths.branchPath) else tree.collapsePath(branchPaths.branchPath)
+            }
         }
     }
 
-    fun restoreAfterRebuild(rebuild: () -> List<RemoteRunBranchTreePaths>) {
-        val wasRestoringTree = isRestoringTree
-        isRestoringTree = true
-        try {
-            rebuild().forEach { branchPaths ->
+    /**
+     * @param showAllGroups expands every group; the collapsed ones are collapsed again by the next
+     * rebuild without it.
+     */
+    fun restoreAfterRebuild(showAllGroups: Boolean = false, rebuild: () -> List<RemoteRunBranchTreePaths>) {
+        areAllGroupsShown = showAllGroups
+
+        whileRestoringTree {
+            val branches = rebuild()
+            val groupPaths = groupPaths(branches)
+            groupPaths.forEach(tree::expandPath)
+
+            branches.forEach { branchPaths ->
                 if (!isExpanded(branchPaths.branchName)) return@forEach
 
                 tree.expandPath(branchPaths.branchPath)
                 branchPaths.nestedPaths.forEach(tree::expandPath)
             }
+
+            /* Expanding or collapsing a path expands all of its parents, so the groups are collapsed last. */
+            if (!showAllGroups) {
+                groupPaths.filter { path -> groupForPath(path) in collapsedGroups }.forEach(tree::collapsePath)
+            }
+        }
+    }
+
+    private fun groupPaths(branches: List<RemoteRunBranchTreePaths>): List<TreePath> =
+        branches.mapNotNull { branchPaths -> branchPaths.branchPath.parentPath }
+            .distinct()
+            .filter { path -> groupForPath(path) != null }
+
+    /**
+     * Expansion changes made by [action] are not the user's choice, so they are not remembered.
+     */
+    private fun whileRestoringTree(action: () -> Unit) {
+        val wasRestoringTree = isRestoringTree
+        isRestoringTree = true
+        try {
+            action()
         } finally {
             isRestoringTree = wasRestoringTree
         }

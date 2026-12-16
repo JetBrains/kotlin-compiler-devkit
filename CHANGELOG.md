@@ -19,9 +19,9 @@
 - Resolve the pull requests in the "Kotlin PRs & Builds" tool window in parallel and show each one as soon as it is
   known.
 - Show the title of a branch's open or merged pull request in the "Kotlin PRs & Builds" tool window.
-- Order the branches in the "Kotlin PRs & Builds" tool window by the status of their pull request, the ones you can act
-  on first: approved, changes requested, missing reviewers, waiting for review, merged, and branches without a pull
-  request last.
+- Group the branches in the "Kotlin PRs & Builds" tool window by the status of their pull request, the ones you can act
+  on first: ready to merge, changes requested, missing reviewers, waiting for review, merged, and branches without a
+  pull request last. The checked out branch is the first one in its group.
 - Match pull request titles, too, in the search field of the "Kotlin PRs & Builds" tool window.
 - Add "Remove Branches of Merged or Closed Pull Requests" to the toolbar of the "Kotlin PRs & Builds" tool window. It
   lists the local branches whose pull request is merged or closed and removes the selected ones. Worktrees that have a

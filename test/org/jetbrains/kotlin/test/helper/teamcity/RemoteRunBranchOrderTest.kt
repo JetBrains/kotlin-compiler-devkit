@@ -103,7 +103,7 @@ class RemoteRunBranchOrderTest {
     }
 
     @Test
-    fun placesBranchesWithAPullRequestAboveTheOthersButBelowTheCurrentBranch() {
+    fun placesBranchesWithAPullRequestAboveTheOthersIncludingTheCurrentBranch() {
         val orderedBranches = orderRemoteRunBranchNames(
             currentBranchName = "current",
             localBranchNames = listOf("current", "a-plain", "b-pr", "c-pr", "run-plain", "run-pr-old", "run-pr-new"),
@@ -119,7 +119,7 @@ class RemoteRunBranchOrderTest {
         )
 
         assertEquals(
-            listOf("current", "run-pr-new", "run-pr-old", "b-pr", "c-pr", "a-remote-pr", "run-plain", "a-plain"),
+            listOf("run-pr-new", "run-pr-old", "b-pr", "c-pr", "a-remote-pr", "current", "run-plain", "a-plain"),
             orderedBranches,
         )
     }
@@ -154,7 +154,6 @@ class RemoteRunBranchOrderTest {
 
         assertEquals(
             listOf(
-                "z-current",
                 "i-approved-with-run",
                 "h-approved",
                 "g-changes",
@@ -163,6 +162,7 @@ class RemoteRunBranchOrderTest {
                 "c-waiting",
                 "d-commented",
                 "b-unknown",
+                "z-current",
                 "a-merged",
                 "0-plain",
             ),

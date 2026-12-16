@@ -319,6 +319,70 @@ class RemoteRunBranchTreeTest {
     }
 
     @Test
+    fun groupsStartExpandedAndCollapsedGroupsStayCollapsedAfterRebuild() = onEdt {
+        val fixture = groupExpansionFixture()
+        fixture.rebuild()
+
+        assertTrue(fixture.isExpanded(RemoteRunBranchGroup.READY_TO_MERGE))
+        assertTrue(fixture.isExpanded(RemoteRunBranchGroup.MERGED))
+        assertFalse(fixture.isExpanded("merged"))
+
+        fixture.tree.expandPath(fixture.path("merged"))
+        fixture.tree.collapsePath(fixture.path(RemoteRunBranchGroup.MERGED))
+        fixture.rebuild()
+
+        assertTrue(fixture.isExpanded(RemoteRunBranchGroup.READY_TO_MERGE))
+        assertFalse(fixture.isExpanded(RemoteRunBranchGroup.MERGED))
+
+        fixture.tree.expandPath(fixture.path(RemoteRunBranchGroup.MERGED))
+
+        assertTrue(fixture.isExpanded("merged"))
+        fixture.rebuild()
+        assertTrue(fixture.isExpanded(RemoteRunBranchGroup.MERGED))
+    }
+
+    @Test
+    fun collapsedGroupsAreShownOnlyTemporarilyWhileFiltering() = onEdt {
+        val fixture = groupExpansionFixture()
+        fixture.rebuild()
+        fixture.tree.collapsePath(fixture.path(RemoteRunBranchGroup.MERGED))
+
+        fixture.rebuild(showAllGroups = true)
+        assertTrue(fixture.isExpanded(RemoteRunBranchGroup.READY_TO_MERGE))
+        assertTrue(fixture.isExpanded(RemoteRunBranchGroup.MERGED))
+
+        /* Collapsing a group while all of them are shown is not remembered. */
+        fixture.tree.collapsePath(fixture.path(RemoteRunBranchGroup.READY_TO_MERGE))
+        fixture.rebuild()
+        assertTrue(fixture.isExpanded(RemoteRunBranchGroup.READY_TO_MERGE))
+        assertFalse(fixture.isExpanded(RemoteRunBranchGroup.MERGED))
+    }
+
+    @Test
+    fun toolbarOperationsExpandGroupsButDoNotCollapseOrReopenThem() = onEdt {
+        val fixture = groupExpansionFixture()
+        fixture.rebuild()
+        fixture.tree.collapsePath(fixture.path(RemoteRunBranchGroup.MERGED))
+
+        fixture.expansionState.expandBranches(fixture.branchPaths())
+        assertTrue(fixture.isExpanded(RemoteRunBranchGroup.MERGED))
+        assertTrue(fixture.isExpanded("merged"))
+        fixture.rebuild()
+        assertTrue(fixture.isExpanded(RemoteRunBranchGroup.MERGED))
+
+        fixture.tree.collapsePath(fixture.path(RemoteRunBranchGroup.MERGED))
+        fixture.expansionState.collapseBranches(fixture.branchPaths())
+        assertTrue(fixture.isExpanded(RemoteRunBranchGroup.READY_TO_MERGE))
+        assertFalse(fixture.isExpanded("approved"))
+        assertFalse(fixture.isExpanded(RemoteRunBranchGroup.MERGED))
+
+        fixture.rebuild()
+        assertFalse(fixture.isExpanded(RemoteRunBranchGroup.MERGED))
+        fixture.tree.expandPath(fixture.path(RemoteRunBranchGroup.MERGED))
+        assertFalse(fixture.isExpanded("merged"))
+    }
+
+    @Test
     fun mergePrefersRememberedBuildsOverFetchedDuplicates() {
         val remembered = listOf(build())
         val fetched = listOf(
@@ -462,6 +526,52 @@ class RemoteRunBranchTreeTest {
 
     private class TestBranchNode(val branchName: String) : DefaultMutableTreeNode(branchName) {
         override fun isLeaf(): Boolean = false
+    }
+
+    private fun groupExpansionFixture(): GroupExpansionFixture = GroupExpansionFixture()
+
+    /**
+     * A tree with two groups of one branch each; the user objects of the nodes are the groups and the branch names.
+     */
+    private class GroupExpansionFixture {
+        private val branchNamesByGroup = mapOf(
+            RemoteRunBranchGroup.READY_TO_MERGE to "approved",
+            RemoteRunBranchGroup.MERGED to "merged",
+        )
+        private val model = DefaultTreeModel(DefaultMutableTreeNode())
+        val tree: JTree = JTree(model).apply { isRootVisible = false }
+        val expansionState = RemoteRunBranchExpansionState(
+            tree,
+            groupForPath = { path -> userObject(path) as? RemoteRunBranchGroup },
+            branchNameForPath = { path -> userObject(path) as? String },
+        )
+
+        fun rebuild(showAllGroups: Boolean = false) {
+            expansionState.restoreAfterRebuild(showAllGroups) {
+                val root = DefaultMutableTreeNode()
+                branchNamesByGroup.forEach { (group, branchName) ->
+                    val branch = DefaultMutableTreeNode(branchName).apply { add(DefaultMutableTreeNode(1)) }
+                    root.add(DefaultMutableTreeNode(group).apply { add(branch) })
+                }
+                model.setRoot(root)
+                tree.expandPath(TreePath(root.path))
+                branchPaths()
+            }
+        }
+
+        fun branchPaths(): List<RemoteRunBranchTreePaths> =
+            branchNamesByGroup.values.map { branchName -> RemoteRunBranchTreePaths(branchName, path(branchName)) }
+
+        fun path(userObject: Any): TreePath {
+            val root = model.root as DefaultMutableTreeNode
+            val node = root.depthFirstEnumeration().toList().filterIsInstance<DefaultMutableTreeNode>()
+                .first { node -> node.userObject == userObject }
+            return TreePath(node.path)
+        }
+
+        fun isExpanded(userObject: Any): Boolean = tree.isExpanded(path(userObject))
+
+        private fun userObject(path: TreePath): Any? = (path.lastPathComponent as DefaultMutableTreeNode).userObject
     }
 
     private fun onEdt(action: () -> Unit) {

@@ -17,16 +17,18 @@ follows it until it finishes. It is the same run a GitHub `/dry-run` comment or 
 
 - **Launch: Aggregate (master)** (toolbar) always runs the checked out branch. Right-click a branch to run another one
   or to use **Launch: Safe Merge Dry Run (Rebase)**.
-- All local branches are listed: the current branch first, then the others by the status of their pull request, the ones
-  its author can act on first: approved, changes requested, missing reviewers, missing or unreadable "Code Owners"
-  comment, waiting for review, review not known, merged, no pull request. Branches with the same status are ordered by
-  their latest run, then the rest by name. Branches of your own open
+- All local branches are listed, grouped by the status of their pull request, the ones its author can act on first:
+  ready to merge, changes requested, missing reviewers, missing or unreadable "Code Owners" comment, waiting for review,
+  review status unknown, merged, no pull request. Groups without branches are hidden. Within a group, the current branch
+  comes first, then the others by their latest run, then the rest by name. Branches of your own open
   `JetBrains/kotlin` pull requests that do not exist locally are listed as well, marked "(remote)"; this needs a GitHub
   account configured in the IDE. The search field filters them by branch name and pull request title, with the same
   fuzzy matching as the Git branches popup.
-- Branches start collapsed. Use **Expand All Branches** or **Collapse All Branches** in the toolbar to change the
-  currently displayed branch rows; these controls do not expand or collapse build and failed-test rows. Individual
-  branch expansion choices are retained across refreshes and filtering for the tool window session.
+- Groups start expanded and branches collapsed. Use **Expand All Branches** or **Collapse All Branches** in the toolbar
+  to change the currently displayed branch rows; these controls do not expand or collapse build and failed-test rows.
+  Expanding all branches also expands their groups, collapsing them keeps the groups as they are. Individual expansion
+  choices are retained across refreshes and filtering for the tool window session. While the search field is not empty,
+  all groups are expanded, so that no match is hidden.
 - **Remove Branches of Merged or Closed Pull Requests** in the toolbar looks up the pull requests of all local branches
   and lists the branches that have no open pull request and whose latest one is merged or closed, to choose which to
   remove. Branches whose last commit is newer than the end of the pull request, or where that is unknown, are marked and
