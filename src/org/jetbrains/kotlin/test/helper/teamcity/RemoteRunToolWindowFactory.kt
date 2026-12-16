@@ -1114,7 +1114,7 @@ private class RemoteRunToolWindowPanel(
     private inner class OpenPullRequestAction : AnAction(
         MyBundle.message("teamcity.toolwindow.open.pull.request.text"),
         MyBundle.message("teamcity.toolwindow.open.pull.request.description"),
-        AllIcons.Vcs.Vendors.Github,
+        OpenInBrowserIcon(AllIcons.Vcs.Vendors.Github),
     ), DumbAware {
         override fun getActionUpdateThread() = ActionUpdateThread.EDT
 
@@ -1133,7 +1133,7 @@ private class RemoteRunToolWindowPanel(
     private inner class OpenPullRequestInDeltaAction : AnAction(
         MyBundle.message("teamcity.toolwindow.open.pull.request.in.delta.text"),
         MyBundle.message("teamcity.toolwindow.open.pull.request.in.delta.description"),
-        DeltaIcons.Delta,
+        OpenInBrowserIcon(DeltaIcons.Delta),
     ), DumbAware {
         override fun getActionUpdateThread() = ActionUpdateThread.EDT
 
