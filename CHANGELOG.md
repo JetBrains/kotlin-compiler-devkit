@@ -23,6 +23,8 @@
   GitHub logo.
 - Show the number of unresolved review threads of a branch's open pull request in the "Kotlin PRs & Builds" tool window.
 - Add "Open Pull Request Timeline in IDE" to the context menu of the branches in the "Kotlin PRs & Builds" tool window.
+- Show the kind of the run in progress on the loading spinner of a branch in the "Kotlin PRs & Builds" tool window: "RR"
+  for a remote run, "DR" for a dry run and "SM" for a safe merge.
 - Group the branches in the "Kotlin PRs & Builds" tool window by the status of their pull request, the ones you can act
   on first: ready to merge, changes requested, missing reviewers, waiting for review, merged, and branches without a
   pull request last. The checked out branch is the first one in its group.

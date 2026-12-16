@@ -303,30 +303,47 @@ class RemoteRunBranchTreeTest {
     }
 
     @Test
-    fun pendingLaunchIsInProgress() {
-        assertEquals(BranchRunIndicator.IN_PROGRESS, branchRunIndicator(null, null, isPendingLaunch = true))
+    fun pendingLaunchIsInProgressWhateverTheLatestBuild() {
+        val remoteRun = TeamCityLaunchProgress("feature", "Preparing", isSafeMergeDryRun = false)
+        val dryRun = remoteRun.copy(isSafeMergeDryRun = true)
+
+        assertEquals(BranchRunIndicator.REMOTE_RUN_IN_PROGRESS, branchRunIndicator(null, null, remoteRun))
+        assertEquals(BranchRunIndicator.DRY_RUN_IN_PROGRESS, branchRunIndicator(null, null, dryRun))
+        assertEquals(
+            BranchRunIndicator.DRY_RUN_IN_PROGRESS,
+            branchRunIndicator(build(), status(BuildState.RUNNING, null), dryRun),
+        )
     }
 
     @Test
     fun branchWithoutBuildOrStatusHasNoIndicator() {
-        assertEquals(BranchRunIndicator.NONE, branchRunIndicator(null, null, isPendingLaunch = false))
-        assertEquals(BranchRunIndicator.NONE, branchRunIndicator(build(), null, isPendingLaunch = false))
+        assertEquals(BranchRunIndicator.NONE, branchRunIndicator(null, null, pendingLaunch = null))
+        assertEquals(BranchRunIndicator.NONE, branchRunIndicator(build(), null, pendingLaunch = null))
     }
 
     @Test
-    fun schedulingQueuedAndRunningAreInProgress() {
-        val trigger = build().copy(isAggregateTrigger = true)
+    fun buildsInProgressTellWhichKindOfRunTheyAre() {
+        val safeMerge = build().copy(isSafeMerge = true)
+        val indicatorsByBuild = mapOf(
+            build() to BranchRunIndicator.REMOTE_RUN_IN_PROGRESS,
+            build().copy(isAggregateTrigger = true) to BranchRunIndicator.REMOTE_RUN_IN_PROGRESS,
+            safeMerge.copy(isSafeMergeDryRun = true) to BranchRunIndicator.DRY_RUN_IN_PROGRESS,
+            safeMerge to BranchRunIndicator.SAFE_MERGE_IN_PROGRESS,
+        )
 
-        assertEquals(BranchRunIndicator.IN_PROGRESS, branchRunIndicator(trigger, status(BuildState.RUNNING, null), false))
-        assertEquals(BranchRunIndicator.IN_PROGRESS, branchRunIndicator(build(), status(BuildState.QUEUED, null), false))
-        assertEquals(BranchRunIndicator.IN_PROGRESS, branchRunIndicator(build(), status(BuildState.RUNNING, true), false))
+        for ((build, indicator) in indicatorsByBuild) {
+            assertEquals(indicator, branchRunIndicator(build, status(BuildState.QUEUED, null), null))
+            assertEquals(indicator, branchRunIndicator(build, status(BuildState.RUNNING, true), null))
+        }
     }
 
     @Test
     fun finishedBuildsAreSuccessOrFailure() {
-        assertEquals(BranchRunIndicator.SUCCESS, branchRunIndicator(build(), status(BuildState.FINISHED, true), false))
-        assertEquals(BranchRunIndicator.FAILURE, branchRunIndicator(build(), status(BuildState.FINISHED, false), false))
-        assertEquals(BranchRunIndicator.FAILURE, branchRunIndicator(build(), status(BuildState.FINISHED, null), false))
+        for (build in listOf(build(), build().copy(isSafeMerge = true))) {
+            assertEquals(BranchRunIndicator.SUCCESS, branchRunIndicator(build, status(BuildState.FINISHED, true), null))
+            assertEquals(BranchRunIndicator.FAILURE, branchRunIndicator(build, status(BuildState.FINISHED, false), null))
+            assertEquals(BranchRunIndicator.FAILURE, branchRunIndicator(build, status(BuildState.FINISHED, null), null))
+        }
     }
 
     @Test

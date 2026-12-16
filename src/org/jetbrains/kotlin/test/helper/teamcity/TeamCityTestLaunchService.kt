@@ -55,8 +55,14 @@ import kotlin.time.Duration.Companion.seconds
 
 /**
  * The launch currently in flight: the branch it targets and a human readable description of its current step.
+ *
+ * @property isSafeMergeDryRun whether the dry run of a safe merge is launched instead of a remote run.
  */
-internal data class TeamCityLaunchProgress(val branchName: String?, val stepText: String)
+internal data class TeamCityLaunchProgress(
+    val branchName: String?,
+    val stepText: String,
+    val isSafeMergeDryRun: Boolean,
+)
 
 internal fun interface TeamCityLaunchProgressListener {
     fun launchProgressChanged(progress: TeamCityLaunchProgress?)
@@ -116,7 +122,8 @@ internal class TeamCityTestLaunchService(private val project: Project, private v
         }
 
         val progressBranchName = branchName ?: project.currentBranchName()
-        publishLaunchProgress(TeamCityLaunchProgress(progressBranchName, MyBundle.message("teamcity.launch.step.preparing")))
+        val launchSteps = LaunchSteps(progressBranchName, isSafeMergeDryRun)
+        launchSteps.step(MyBundle.message("teamcity.launch.step.preparing"))
 
         scope.launch {
             try {
@@ -126,7 +133,7 @@ internal class TeamCityTestLaunchService(private val project: Project, private v
                     MyBundle.message("teamcity.launch.progress.title")
                 }
                 withBackgroundProgress(project, progressTitle, cancellable = true) {
-                    launchBuildInternal(branchName, LaunchSteps(progressBranchName), isSafeMergeDryRun)
+                    launchBuildInternal(branchName, launchSteps, isSafeMergeDryRun)
                 }
             } catch (exception: CancellationException) {
                 throw exception
@@ -146,9 +153,9 @@ internal class TeamCityTestLaunchService(private val project: Project, private v
     }
 
     /* Publishes the current pipeline step, shown next to the target branch in the tool window. */
-    private inner class LaunchSteps(private val branchName: String?) {
+    private inner class LaunchSteps(private val branchName: String?, private val isSafeMergeDryRun: Boolean) {
         fun step(stepText: String) {
-            publishLaunchProgress(TeamCityLaunchProgress(branchName, stepText))
+            publishLaunchProgress(TeamCityLaunchProgress(branchName, stepText, isSafeMergeDryRun))
         }
     }
 

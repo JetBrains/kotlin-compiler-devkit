@@ -48,7 +48,9 @@ follows it until it finishes. It is the same run a GitHub `/dry-run` comment or 
 - Safe merges show up under their branch as well, marked by their own safe-merge icons instead of the status
   marks; dry runs use a dashed variant and add a grayed "dry run" suffix. If a safe merge's rebase fails before
   a gate is launched, the coordinator build itself is shown with its failure.
-- A branch with a known run shows the latest status instead of the branch icon (spinner, success or failure).
+- A branch with a known run shows the latest status instead of the branch icon: success, failure or, while it is in
+  progress, a spinner with the kind of the run in its corner: "RR" for a remote run, "DR" for a dry run and "SM" for a
+  real safe merge.
 - Build rows show test counts and, while scheduling or running, the elapsed time.
 - Expand a failed build to list its failed tests; double-click a test or use its context menu's "Navigate to Test"
   action to open it in the editor when its source is found. If the source cannot be found, no navigation occurs.

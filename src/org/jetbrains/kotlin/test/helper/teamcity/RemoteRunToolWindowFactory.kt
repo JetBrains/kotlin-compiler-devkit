@@ -37,6 +37,7 @@ import com.intellij.ui.components.panels.HorizontalLayout
 import com.intellij.ui.content.ContentFactory
 import com.intellij.ui.speedSearch.SpeedSearchUtil
 import com.intellij.ui.treeStructure.Tree
+import com.intellij.util.IconUtil
 import com.intellij.util.text.DateFormatUtil
 import com.intellij.util.ui.JBUI
 import com.intellij.util.ui.UIUtil
@@ -1460,9 +1461,11 @@ private class RemoteRunToolWindowPanel(
                 ?.build
             val status =
                 latestBuild?.let { build -> TeamCityBuildStatusService.getInstance(project).status(build.buildId) }
-            val isPendingLaunch = branchNode.children().toList().any { node -> node is PendingLaunchNode }
+            val pendingLaunch = branchNode.children().toList().firstNotNullOfOrNull { node ->
+                (node as? PendingLaunchNode)?.progress
+            }
 
-            return branchRunIndicator(latestBuild, status, isPendingLaunch).icon
+            return branchRunIndicator(latestBuild, status, pendingLaunch).icon
         }
 
         private fun appendBuildSummary(status: TeamCityBuildStatus?) {
@@ -1741,20 +1744,40 @@ internal fun selectedBuildsInSelection(tree: JTree): List<RememberedTeamCityBuil
  */
 internal enum class BranchRunIndicator(val icon: Icon) {
     NONE(AllIcons.Vcs.Branch),
-    IN_PROGRESS(AnimatedIcon.Default.INSTANCE),
+    REMOTE_RUN_IN_PROGRESS(spinnerWithLetters("RR")),
+    DRY_RUN_IN_PROGRESS(spinnerWithLetters("DR")),
+    SAFE_MERGE_IN_PROGRESS(spinnerWithLetters("SM")),
     SUCCESS(buildSuccessIcon),
     FAILURE(buildFailureIcon),
 }
 
+/**
+ * The loading spinner with [letters] in its bottom right corner.
+ */
+private fun spinnerWithLetters(letters: String): Icon = IconUtil.addText(AnimatedIcon.Default.INSTANCE, letters)
+
+/**
+ * @param pendingLaunch the launch in flight for the branch, which has no build yet.
+ */
 internal fun branchRunIndicator(
     latestBuild: RememberedTeamCityBuild?,
     status: TeamCityBuildStatus?,
-    isPendingLaunch: Boolean,
+    pendingLaunch: TeamCityLaunchProgress?,
 ): BranchRunIndicator = when {
-    isPendingLaunch -> BranchRunIndicator.IN_PROGRESS
+    pendingLaunch != null ->
+        if (pendingLaunch.isSafeMergeDryRun) {
+            BranchRunIndicator.DRY_RUN_IN_PROGRESS
+        } else {
+            BranchRunIndicator.REMOTE_RUN_IN_PROGRESS
+        }
+
     latestBuild == null || status == null -> BranchRunIndicator.NONE
-    isSchedulingInProgress(latestBuild, status) -> BranchRunIndicator.IN_PROGRESS
-    status.state != BuildState.FINISHED -> BranchRunIndicator.IN_PROGRESS
+    status.state != BuildState.FINISHED -> when {
+        latestBuild.isSafeMergeDryRun -> BranchRunIndicator.DRY_RUN_IN_PROGRESS
+        latestBuild.isSafeMerge -> BranchRunIndicator.SAFE_MERGE_IN_PROGRESS
+        else -> BranchRunIndicator.REMOTE_RUN_IN_PROGRESS
+    }
+
     status.isSuccessful == true -> BranchRunIndicator.SUCCESS
     else -> BranchRunIndicator.FAILURE
 }
