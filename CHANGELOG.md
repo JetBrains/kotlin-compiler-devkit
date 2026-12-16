@@ -19,6 +19,8 @@
 - Resolve the pull requests in the "Kotlin PRs & Builds" tool window in parallel and show each one as soon as it is
   known.
 - Show the title of a branch's open or merged pull request in the "Kotlin PRs & Builds" tool window.
+- Mark branches with a pull request with just the pull request icon in the "Kotlin PRs & Builds" tool window, without the
+  GitHub logo.
 - Group the branches in the "Kotlin PRs & Builds" tool window by the status of their pull request, the ones you can act
   on first: ready to merge, changes requested, missing reviewers, waiting for review, merged, and branches without a
   pull request last. The checked out branch is the first one in its group.

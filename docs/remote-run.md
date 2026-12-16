@@ -71,7 +71,7 @@ follows it until it finishes. It is the same run a GitHub `/dry-run` comment or 
   and "Refresh Branch", which fetches its aggregate builds and safe merges on
   demand; branches without a pull request, except the checked out one, are fetched only that way. Branches with unfinished
   launched safe merges keep being refreshed automatically.
-- A branch with an open or merged pull request in `JetBrains/kotlin` shows the GitHub logo to the right of its name and
+- A branch with an open or merged pull request in `JetBrains/kotlin` shows a pull request icon to the right of its name and
   the pull request's title, grayed, at the end of the row; its context menu
   offers "Open Pull Request" to open it in the browser and "Open Pull Request in IDE" to open it in the
   GitHub plugin's "Pull requests" tool window; the latter is hidden until the GitHub integration is installed and
@@ -80,7 +80,7 @@ follows it until it finishes. It is the same run a GitHub `/dry-run` comment or 
   a minute. A branch the GitHub integration resolved without an open or merged pull request offers "Create Pull
   Request" instead, which opens the GitHub compare page
   `https://github.com/JetBrains/kotlin/compare/master...<branch>` in the browser.
-- Next to the GitHub logo, a status icon shows the pull request's code owners review, as the `kotlin-safemerge` bot
+- Next to the pull request icon, a status icon shows the pull request's code owners review, as the `kotlin-safemerge` bot
   reports it in its "Code Owners" comment. The first status that applies wins:
   - red circle: a code owner requested changes;
   - yellow circle: a review is requested, or a code owner only commented;

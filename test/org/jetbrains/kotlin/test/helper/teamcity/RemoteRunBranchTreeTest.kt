@@ -31,59 +31,55 @@ class RemoteRunBranchTreeTest {
 
     @Test
     fun pullRequestBadgeHasSpaceAfterCurrentBranchMarker() = onEdt {
-        val githubIcon = ImageIcon()
         val pullRequestIcon = ImageIcon()
-        val renderer = RemoteRunBranchCellRenderer(pullRequestIcon = githubIcon, pullRequestStatusIcon = pullRequestIcon)
+        val renderer = RemoteRunBranchCellRenderer(pullRequestIcon = pullRequestIcon)
 
         val markedRow = renderer.render(JLabel("branch"), true, "current", null, null)
         val markedBadge = markedRow.getComponent(2) as JComponent
         val markedBadgeLeftInset = markedBadge.border?.getBorderInsets(markedBadge)?.left ?: 0
 
         assertEquals(JBUI.scale(4), markedBadgeLeftInset)
-        assertEquals(4, markedRow.componentCount)
-        assertEquals(githubIcon, (markedRow.getComponent(2) as JLabel).icon)
-        assertEquals(pullRequestIcon, (markedRow.getComponent(3) as JLabel).icon)
-        val statusBadge = markedRow.getComponent(3) as JComponent
-        assertEquals(JBUI.scale(2), statusBadge.border.getBorderInsets(statusBadge).left)
+        assertEquals(3, markedRow.componentCount)
+        assertEquals(pullRequestIcon, (markedRow.getComponent(2) as JLabel).icon)
 
         val unmarkedRow = renderer.render(JLabel("branch"), true, null, null, null)
         val unmarkedBadge = unmarkedRow.getComponent(1) as JComponent
         val unmarkedBadgeLeftInset = unmarkedBadge.border?.getBorderInsets(unmarkedBadge)?.left ?: 0
 
         assertEquals(0, unmarkedBadgeLeftInset)
-        assertEquals(3, unmarkedRow.componentCount)
+        assertEquals(2, unmarkedRow.componentCount)
 
         val rowWithoutPullRequest = renderer.render(JLabel("branch"), false, null, null, null)
         assertEquals(1, rowWithoutPullRequest.componentCount)
     }
 
     @Test
-    fun reviewBadgeFollowsThePullRequestBadges() = onEdt {
+    fun reviewBadgeFollowsThePullRequestBadge() = onEdt {
         val reviewIcon = EmptyIcon.create(16)
         val review = RemoteRunReviewBadge(reviewIcon, "Review tooltip")
-        val renderer = RemoteRunBranchCellRenderer(pullRequestIcon = ImageIcon(), pullRequestStatusIcon = ImageIcon())
+        val renderer = RemoteRunBranchCellRenderer(pullRequestIcon = ImageIcon())
 
         val row = renderer.render(JLabel("branch"), true, "current", null, null, review)
-        val reviewBadge = row.getComponent(4) as JLabel
+        val reviewBadge = row.getComponent(3) as JLabel
 
-        assertEquals(5, row.componentCount)
+        assertEquals(4, row.componentCount)
         assertEquals(reviewIcon, reviewBadge.icon)
         assertEquals(JBUI.scale(2), reviewBadge.border.getBorderInsets(reviewBadge).left)
 
         assertEquals(1, renderer.render(JLabel("branch"), false, null, null, null, review).componentCount)
-        assertEquals(3, renderer.render(JLabel("branch"), true, null, null, null).componentCount)
+        assertEquals(2, renderer.render(JLabel("branch"), true, null, null, null).componentCount)
     }
 
     @Test
     fun pullRequestTitleEndsTheRowWithItsMatchesHighlighted() = onEdt {
         val review = RemoteRunReviewBadge(EmptyIcon.create(16), "Review tooltip")
-        val renderer = RemoteRunBranchCellRenderer(pullRequestIcon = ImageIcon(), pullRequestStatusIcon = ImageIcon())
+        val renderer = RemoteRunBranchCellRenderer(pullRequestIcon = ImageIcon())
         fun render(hasPullRequest: Boolean, title: String?, matches: List<TextRange>? = null) =
             renderer.render(JLabel("branch"), hasPullRequest, null, null, null, review, title, Color.GRAY, matches)
 
         val row = render(hasPullRequest = true, title = "<html><b>Fix</b> the resolver")
         val titleComponent = row.components.last() as SimpleColoredComponent
-        assertEquals(5, row.componentCount)
+        assertEquals(4, row.componentCount)
         assertEquals("<html><b>Fix</b> the resolver", titleComponent.getCharSequence(false).toString())
 
         /* One renderer renders every row, so the title replaces the one of the previous row. */
@@ -105,23 +101,20 @@ class RemoteRunBranchTreeTest {
             styledTexts,
         )
 
-        assertEquals(4, render(hasPullRequest = true, title = null).componentCount)
-        assertEquals(4, render(hasPullRequest = true, title = " ").componentCount)
+        assertEquals(3, render(hasPullRequest = true, title = null).componentCount)
+        assertEquals(3, render(hasPullRequest = true, title = " ").componentCount)
         assertEquals(1, render(hasPullRequest = false, title = "Title").componentCount)
     }
 
     @Test
     fun reviewTooltipIsShownOverTheReviewBadgeOnly() = onEdt {
-        val renderer = RemoteRunBranchCellRenderer(
-            pullRequestIcon = EmptyIcon.create(16),
-            pullRequestStatusIcon = EmptyIcon.create(16),
-        )
+        val renderer = RemoteRunBranchCellRenderer(pullRequestIcon = EmptyIcon.create(16))
         val review = RemoteRunReviewBadge(EmptyIcon.create(16), "Review tooltip")
 
         val row = renderer.render(JLabel("branch"), true, null, null, HtmlChunk.text("Branch tooltip"), review)
         row.size = row.preferredSize
         row.doLayout()
-        val reviewBadge = row.getComponent(3)
+        val reviewBadge = row.getComponent(2)
         val reviewBadgeCenter = reviewBadge.x + reviewBadge.width / 2
 
         assertEquals("Review tooltip", row.getToolTipText(mouseMovedTo(row, reviewBadgeCenter)))

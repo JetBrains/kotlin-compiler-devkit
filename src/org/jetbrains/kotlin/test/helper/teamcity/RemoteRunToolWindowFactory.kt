@@ -1577,10 +1577,12 @@ internal fun safeMergeDryRunBranchActionText(branchName: String?): String =
 
 /**
  * Renders the rows with badges next to their text: the branches, and the pinned builds.
+ *
+ * @param pullRequestIcon marks branches with a pull request; by default the GitHub plugin's icon,
+ * which is looked up on every rendering, since the plugin can be loaded and unloaded.
  */
 internal class RemoteRunBranchCellRenderer(
-    pullRequestIcon: Icon = AllIcons.Vcs.Vendors.Github,
-    private val pullRequestStatusIcon: Icon? = null,
+    private val pullRequestIcon: Icon? = null,
     pinIcon: Icon = AllIcons.General.Pin_tab,
 ) {
     /**
@@ -1595,12 +1597,8 @@ internal class RemoteRunBranchCellRenderer(
         isOpaque = true
         border = JBUI.Borders.emptyRight(4)
     }
-    private val pullRequestBadge = JBLabel(pullRequestIcon).apply {
+    private val pullRequestBadge = JBLabel().apply {
         isOpaque = false
-    }
-    private val pullRequestStatusBadge = JBLabel().apply {
-        isOpaque = false
-        border = JBUI.Borders.emptyLeft(2)
     }
     private val reviewBadge = JBLabel().apply {
         isOpaque = false
@@ -1666,9 +1664,8 @@ internal class RemoteRunBranchCellRenderer(
         }
 
         if (hasPullRequest) {
-            panel.add(pullRequestBadge)
-            pullRequestStatusBadge.icon = pullRequestStatusIcon ?: githubPullRequestIcon()
-            if (pullRequestStatusBadge.icon != null) panel.add(pullRequestStatusBadge)
+            pullRequestBadge.icon = pullRequestIcon ?: githubPullRequestIcon()
+            if (pullRequestBadge.icon != null) panel.add(pullRequestBadge)
 
             if (review != null) {
                 reviewBadge.icon = review.icon
