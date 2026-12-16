@@ -22,9 +22,6 @@ Kotlin Compiler DevKit is an IntelliJ IDEA plugin that enhances the development 
 # Run all tests
 ./gradlew test
 
-# Run linting (ktlint + detekt)
-./gradlew ktlintCheck detekt
-
 # Run the plugin in a sandbox IDE for testing
 ./gradlew runIde
 
@@ -38,7 +35,6 @@ Use JetBrains MCP `get_run_configurations()` or these pre-configured options:
 - **Run Plugin** - Launches sandbox IDE with plugin installed
 - **Run Tests** - Executes test suite
 - **Run Verifications** - Runs plugin verification
-- **Run Linters** - Runs linters verification
 
 ## Architecture
 
