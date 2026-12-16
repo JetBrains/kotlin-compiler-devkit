@@ -304,9 +304,9 @@ private class RemoteRunToolWindowPanel(
         val branchPopupMenu = createPopupMenu(
             CheckoutBranchAction(),
             ShowBranchInLogAction(),
-            OpenPullRequestAction(),
             OpenPullRequestInIdeAction(PullRequestView.DETAILS),
             OpenPullRequestInIdeAction(PullRequestView.TIMELINE),
+            OpenPullRequestAction(),
             OpenPullRequestInDeltaAction(),
             CreatePullRequestAction(),
             SafeMergeBotCommandAction(
