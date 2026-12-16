@@ -1618,7 +1618,8 @@ internal class RemoteRunBranchCellRenderer(
      */
     private val pullRequestTitleComponent = SimpleColoredComponent().apply {
         isOpaque = false
-        border = JBUI.Borders.emptyLeft(4)
+        /* No border around the text, so that it is as close to a review icon as the text of a group is. */
+        setMyBorder(null)
     }
 
     /**
@@ -1675,6 +1676,8 @@ internal class RemoteRunBranchCellRenderer(
 
             if (!pullRequestTitle.isNullOrBlank()) {
                 pullRequestTitleComponent.clear()
+                /* The review icons have enough empty space around them, unlike the pull request icon. */
+                pullRequestTitleComponent.border = if (review == null) JBUI.Borders.emptyLeft(4) else null
                 pullRequestTitleComponent.font = branchComponent.font
                 SpeedSearchUtil.appendColoredFragments(
                     pullRequestTitleComponent,

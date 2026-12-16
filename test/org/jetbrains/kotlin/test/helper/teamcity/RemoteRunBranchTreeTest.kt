@@ -107,6 +107,19 @@ class RemoteRunBranchTreeTest {
     }
 
     @Test
+    fun pullRequestTitleIsIndentedOnlyAfterThePullRequestBadge() = onEdt {
+        val review = RemoteRunReviewBadge(EmptyIcon.create(16), "Review tooltip")
+        val renderer = RemoteRunBranchCellRenderer(pullRequestIcon = EmptyIcon.create(16))
+        fun titleIndent(review: RemoteRunReviewBadge?): Int {
+            val row = renderer.render(JLabel("branch"), true, null, null, null, review, "Title")
+            return (row.components.last() as SimpleColoredComponent).insets.left
+        }
+
+        assertEquals(JBUI.scale(4), titleIndent(review = null))
+        assertEquals(0, titleIndent(review))
+    }
+
+    @Test
     fun reviewTooltipIsShownOverTheReviewBadgeOnly() = onEdt {
         val renderer = RemoteRunBranchCellRenderer(pullRequestIcon = EmptyIcon.create(16))
         val review = RemoteRunReviewBadge(EmptyIcon.create(16), "Review tooltip")
