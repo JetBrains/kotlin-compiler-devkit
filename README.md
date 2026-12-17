@@ -39,14 +39,14 @@ toolbar.
 
 ![Test Data Editor](pic/splitEditor.png)
 
-When opening a test data file, the special editor can be opened using the tabs in the bottom left (1).
+When opening a test data file, the special editor can be opened using the tabs in the bottom left.
 
 It allows opening a related file in a split view in addition to the main file: choose it under "Related Files" in the
 toolbar. Above each side of the split there is a header with the suffix of its file. The header of the related file also
 lets you switch to another related file, open a diff between the two files, change the orientation of the split and close
 it. The chosen kind of file, e.g. `.ll.kt`, is also opened for other tests that have one, until you close the split.
 
-In the top right, a toolbar (3) can be found that offers the following features:
+In the top right, a toolbar can be found that offers the following features:
 
 - Selecting a test runner
 - Running or debugging the test using the selected runner
@@ -57,16 +57,63 @@ In the top right, a toolbar (3) can be found that offers the following features:
 - Running one or all test runners and applying diffs (see Apply Diffs), optionally after regenerating tests
 - Create a reproducer commit (see "Create Reproducer Commit")
 
+### Multifile Test Data
+
+![Multifile Test Data](pic/multifile_test_data.png)
+
+In test data with `// MODULE:` and `// FILE:` directives, each file is highlighted in its own language. Modules and files
+are separated by lines, can be folded, and are listed with their declarations in the File Structure popup.
+
+The separators and the highlighting can be turned off in the plugin settings. There you can also choose languages that
+should not be highlighted.
+
+### Stepping Test Data
+
+![Stepping Test Data](pic/stepping_test_data.png)
+
+When the caret is on an expectation like `// test.kt:6 box`, the line it refers to is highlighted. Each
+`// EXPECTATIONS` section can be folded.
+
+### IR Dumps
+
+`.ir.txt` files have syntax highlighting. The colors can be changed in "Settings | Editor | Color Scheme".
+
+### Directives
+
+![Directive Completion](pic/directive_completion.png)
+
+Directives are completed in the comments of test data files, as well as the values of `// LANGUAGE:`, `// DIAGNOSTICS:`
+and directives that accept enum entries. You can navigate from directives, their values and reported diagnostics
+(`<!NAME!>`) to their declarations.
+
+### Documentation for Diagnostics
+
+![Documentation for Diagnostics](pic/diagnostic_documentation.png)
+
+Quick documentation for a compiler diagnostic shows its severity, its positioning strategy and the object it is defined
+in. For deprecation diagnostics, it also shows the language feature and the version since which they are errors.
+
 ### Run Tests from Various Menus
 
 ![Context Menu](pic/context_menu.png)
 
 Using the context menu of **one or multiple files or directories** containing test data files
-(e.g. in the Project tool window, in breadcrumbs, in VCS), you can run or debug the test(s) using one or all test runners (1).
+(e.g. in the Project tool window, in breadcrumbs, in VCS), you can run or debug the test(s) using one or all test runners.
 
-In the commit tool window, an action (2) is available to run all tests on all modified test data files.
+In the commit tool window, an action is available to run all tests on all modified test data files.
 The same action in the toolbar of the Git log's changed files panel runs all tests on all test data files changed in the
 selected commits.
+
+"Delete Test Data Files" deletes the selected files together with all their related files. Renaming a test data file also
+renames its related files.
+
+### Managing Test Data
+
+![Manage Test Data](pic/manage_test_data.png)
+
+In projects that have the `updateTestData` Gradle task, the "Manage Test Data" menu runs it, or `checkTestData`, for the
+selected files. "Golden Only" skips the alternative tests, "Incremental" runs them only if the golden test changed
+something.
 
 ### Apply Diffs
 
@@ -74,6 +121,9 @@ selected commits.
 
 When tests fail with assertion errors related to files, the diffs can be applied using the context menu in the test
 tool window. It works on individual tests, groups of tests or all tests.
+
+The same menu can remove `// FIR_IDENTICAL` and add or remove `// LATEST_LV_DIFFERENCE` in the test data of the selected
+tests.
 
 ### Create Reproducer Commit
 
@@ -95,6 +145,8 @@ continuing.
 This action is also available in the three dots menu in the editor.
 
 ### Running Tests from Arbitrary Modules
+
+![Run Anything](pic/test_globally.png)
 
 The plugin adds a Run Anything provider that introduces a command `testGlobally`.
 It accepts a sequence of test filters, finds the relevant modules and then calls their `:test` Gradle tasks with the
@@ -135,6 +187,8 @@ Doesn't modify or change the current branch.
 
 ### Test Federation Gutter Icons
 
+![Test Federation Gutter Icons](pic/test_federation_gutter_icons.png)
+
 Tagged JUnit Jupiter test classes and functions get a gutter icon that indicates when the test is run. Smoke and
 contract tests get a shield because they guard correctness before merging. Nightly tests get a sleeping moon because
 their check is deferred:
@@ -155,10 +209,28 @@ Conflicting schedules are reported as warnings: contract tags on a smoke test ar
 smoke or contract schedule before merging. Suppress them with `@Suppress("TestFederationRedundantContract")` or
 `@Suppress("TestFederationNightlyConflict")` (also offered via Alt+Enter), or disable the inspections in the settings.
 
+### Domain View
+
+![Domain View](pic/domain_view.png)
+
+The "Domain" view of the Project tool window groups the files by their Test Federation domain, as listed in
+`repo/domains.dump.txt`. The icon of a domain shows the result of its latest finished `master` build, which can be opened
+in TeamCity from the context menu. Files that are ignored in `repo/domains.yaml` have a badge on their icon, also in the
+regular Project view.
+
+### Nested Test Data Files
+
+![Nested Test Data Files](pic/nested_test_data.png)
+
+The Project view can nest related files below their test data file. This is experimental: enable
+`kotlin.compiler.devkit.project.view.nest.test.data.variants` in the registry and keep "File Nesting" turned on.
+
 ### Kotlin PRs & Builds Tool Window
 
 > **Note:** Requires the bundled Git plugin and the
 > [TeamCity CLI](https://www.jetbrains.com/help/teamcity/teamcity-cli-get-started.html) (`teamcity` 1.6.1 or newer).
+
+![Kotlin PRs & Builds](pic/pull_requests_and_builds.png)
 
 The "Kotlin PRs & Builds" tool window launches and follows the aggregate TeamCity test run (the same run as a GitHub
 `/dry-run`):
@@ -183,11 +255,26 @@ See [docs/remote-run.md](docs/remote-run.md) for details.
 
 ### Collapsing Test Data and Generated Tests in Changes Trees
 
+![Group By Menu](pic/grouped_changes.png)
+
 The **Group By** menu (the eye icon in the toolbar of the Git log's changed files panel, the Commit tool window, etc.)
 has two extra options that move files into a separate, collapsed node, so they don't clutter the list of changes:
 
 - **Test Data**: files from `testData` directories and from the test data paths configured in the plugin settings
 - **Generated Tests**: files from `tests-gen` directories
+
+### Inspections for Compiler Code
+
+![Inspections](pic/inspections.png)
+
+- "Suspicious 'when' over 'ConeKotlinType'" reports a `when` with an `else` branch that doesn't handle all kinds of types,
+  e.g. flexible types.
+- "Function has parameter that should be a context parameter" reports parameters of the types configured in the
+  inspection. A quick fix converts them to context parameters.
+- The intention "Add contextual overloads" adds an overload with a context parameter to functions with a `FirSession`
+  parameter.
+
+Find Usages on a property of a FIR class also finds the usages of its `replace` and `transform` functions.
 
 <!-- Plugin description end -->
 
@@ -197,4 +284,12 @@ The following command will build the plugin distribution to a file like `./build
 
 ```shell
 ./gradlew buildPlugin
+```
+
+## Update the screenshots
+
+The following command renders the images in `./pic/` again:
+
+```shell
+./gradlew generateScreenshots
 ```
