@@ -64,6 +64,7 @@ The latest sections are the "What's New" of the plugin on JetBrains Marketplace.
 | `runAnything/` | "Run Anything" provider for `testGlobally` command |
 | `documentation/` | Quick documentation with severity badges for compiler diagnostics |
 | `codeowners/` | Status bar widget with the owners of the opened file from `.space/CODEOWNERS` |
+| `mcp/` | MCP tool that returns the Gradle command to run the tests for test data files |
 
 ### Extension Points
 
@@ -76,6 +77,9 @@ The plugin registers extensions in `resources/META-INF/plugin.xml`:
 - `psi.referenceContributor` - Directive references
 - `platform.backend.documentation.psiTargetProvider` - Quick documentation for compiler diagnostics
 - `statusBarWidgetFactory` - Code owners of the opened file
+
+`resources/META-INF/mcp.xml` is only loaded with the MCP Server plugin:
+- `mcpServer.mcpToolset` - MCP tool for AI agents
 
 ## JetBrains IDE MCP - MANDATORY for file and project operations
 

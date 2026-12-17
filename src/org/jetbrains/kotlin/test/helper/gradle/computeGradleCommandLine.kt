@@ -17,17 +17,7 @@ fun computeGradleCommandLine(testDeclarations: List<TestDescription>): String = 
             val parentClass = psi as? PsiClass ?: psi.parentOfType<PsiClass>() ?: return@flatMap emptyList()
             val taskArguments = toTaskArguments(parentClass, psi, description)
 
-            val virtualFile = psi.containingFile?.virtualFile ?: return@flatMap emptyList()
-            val allTasks = GradleTestRunConfigurationProducer.findAllTestsTaskToRun(virtualFile, psi.project)
-                .flatMap { it.tasks }
-            allTasks
-                .map {
-                    val group = it.substringBeforeLast(":")
-                    val name = it.substringAfterLast(":")
-                    group to name
-                }
-                .groupBy(keySelector = { it.first }, valueTransform = { it.second })
-                .map { (group, names) -> Triple(group, names.minByOrNull { it.length }!!, taskArguments) }
+            description.findGradleTestTasks().map { (group, name) -> Triple(group, name, taskArguments) }
         }
         .groupBy({ (group, name) -> group to name }) { it.third }
         .forEach { (group, name), taskArguments ->
@@ -40,6 +30,18 @@ fun computeGradleCommandLine(testDeclarations: List<TestDescription>): String = 
         }
 
     if (!singleTest) append("--continue")
+}
+
+/**
+ * The path of the Gradle project and the name of the task that run this test; empty if no task does, e.g. because the class is not a part of
+ * the imported Gradle project.
+ */
+fun TestDescription.findGradleTestTasks(): List<Pair<String, String>> {
+    val virtualFile = psi.containingFile?.virtualFile ?: return emptyList()
+    return GradleTestRunConfigurationProducer.findAllTestsTaskToRun(virtualFile, psi.project)
+        .flatMap { it.tasks }
+        .groupBy(keySelector = { it.substringBeforeLast(":") }, valueTransform = { it.substringAfterLast(":") })
+        .map { (group, names) -> group to names.minBy { it.length } }
 }
 
 private fun toTaskArguments(
@@ -56,4 +58,3 @@ private fun toTaskArguments(
 
     return taskArguments
 }
-

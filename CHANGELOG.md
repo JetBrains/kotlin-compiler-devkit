@@ -14,6 +14,8 @@
   tool window. It checks or updates the test data files of the selected failed tests.
 - Sort the failed test classes and the tests in them alphabetically in the "Kotlin PRs & Builds" tool window. Muted tests
   are still listed last in their class.
+- Add the MCP tool `get_kotlin_test_command` for AI agents. It returns the Gradle arguments that run the tests for the
+  given test data files or directories.
 
 ## 2026-12-16
 - Rework the split of the test data editor: each side has a header with the suffix of its file, and the controls of the

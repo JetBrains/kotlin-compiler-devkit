@@ -210,10 +210,22 @@ private fun testDataFile(
 fun PsiMethod.findTestDataFile(project: Project): VirtualFile? {
     val methodPathPart = extractTestMetadataValue() ?: return null
     val (testMetaData, testDataPath) = containingClass.extractClassTestMetadata(project)
+    return findFile(testDataFile(methodPathPart, testMetaData, testDataPath, project))
+}
 
+/**
+ * The test data directory this generated test class runs on, according to its `@TestMetadata`; null when the class has none or the directory
+ * does not exist.
+ */
+fun PsiClass.findTestDataDirectory(project: Project): VirtualFile? {
+    val (testMetaData, testDataPath) = extractClassTestMetadata(project)
+    if (testMetaData == null) return null
+    return findFile(testDataFile(null, testMetaData, testDataPath, project))
+}
+
+private fun findFile(file: File): VirtualFile? {
     /* Unlike the canonical path, the normalized one keeps symbolic links, just like the paths of the project files. */
-    val file = testDataFile(methodPathPart, testMetaData, testDataPath, project).normalize()
-    return LocalFileSystem.getInstance().findFileByIoFile(file)
+    return LocalFileSystem.getInstance().findFileByIoFile(file.normalize())
 }
 
 private fun PsiClass?.extractClassTestMetadata(project: Project): Pair<String?, String?> {

@@ -162,6 +162,17 @@ source sets being called via `:test`.
 The algorithm searches for the relevant module by comparing the package with the directory structure, and the empty package 
 represents the source set root which is always present for every source set.
 
+### Test Commands for AI Agents
+
+If the MCP server of the IDE is enabled, AI agents can call the tool `get_kotlin_test_command` with test data files or
+directories. It returns the arguments for `./gradlew` that run exactly their tests, quoted for Bash and PowerShell, so that
+agents don't have to guess the names of generated classes.
+
+By default, the command uses the standard JVM runner, and the other runners are listed by module. Agents can ask for
+specific runners by class name, Gradle module or a test tag from the plugin settings, or for all of them. The tool itself
+doesn't run tests or change files. It doesn't know which test data belongs to the test data manager, so describe that in
+the guidelines for your agents.
+
 ### Copying Test Data without Metadata
 
 ![Copy without metadata](pic/copy_without_metadata.png)
