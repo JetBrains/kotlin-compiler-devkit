@@ -3,6 +3,7 @@ package org.jetbrains.kotlin.test.helper.actions
 import andel.intervals.toReversedList
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.roots.ProjectRootManager
+import com.intellij.openapi.vfs.LocalFileSystem
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.openapi.vfs.isFile
 import com.intellij.psi.PsiClass
@@ -183,6 +184,16 @@ private fun buildPath(
     testDataPath: String?,
     project: Project
 ): String {
+    return testDataFile(methodPathPart, testMetaData, testDataPath, project)
+        .canonicalFile.absolutePath.asPathWithoutAllExtensions
+}
+
+private fun testDataFile(
+    methodPathPart: String?,
+    testMetaData: String?,
+    testDataPath: String?,
+    project: Project
+): File {
     val methodPathComponents = buildList {
         methodPathPart?.let(::add)
         testMetaData?.takeIf(String::isNotEmpty)?.let(::add)
@@ -190,7 +201,19 @@ private fun buildPath(
         if (testDataPath == null) add(project.basePath!!)
     }
     return File(methodPathComponents.reversed().joinToString("/"))
-        .canonicalFile.absolutePath.asPathWithoutAllExtensions
+}
+
+/**
+ * The test data file or directory this generated test method runs on, according to its `@TestMetadata`; null when the
+ * method has none or the file does not exist.
+ */
+fun PsiMethod.findTestDataFile(project: Project): VirtualFile? {
+    val methodPathPart = extractTestMetadataValue() ?: return null
+    val (testMetaData, testDataPath) = containingClass.extractClassTestMetadata(project)
+
+    /* Unlike the canonical path, the normalized one keeps symbolic links, just like the paths of the project files. */
+    val file = testDataFile(methodPathPart, testMetaData, testDataPath, project).normalize()
+    return LocalFileSystem.getInstance().findFileByIoFile(file)
 }
 
 private fun PsiClass?.extractClassTestMetadata(project: Project): Pair<String?, String?> {

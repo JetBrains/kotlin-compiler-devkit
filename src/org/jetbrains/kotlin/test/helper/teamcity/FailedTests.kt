@@ -1,6 +1,7 @@
 package org.jetbrains.kotlin.test.helper.teamcity
 
 import com.intellij.openapi.project.Project
+import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.psi.JavaPsiFacade
 import com.intellij.psi.NavigatablePsiElement
 import com.intellij.psi.PsiClass
@@ -10,6 +11,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import org.jetbrains.kotlin.test.helper.actions.findTestDataFile
 
 internal const val MAX_FAILED_TESTS = 200
 
@@ -85,6 +87,21 @@ internal fun findFailedTestTarget(project: Project, test: FailedTest): Navigatab
     val methodName = test.methodName ?: return psiClass
 
     return psiClass.findMethodsByName(methodName, true).firstOrNull() ?: psiClass
+}
+
+/**
+ * The test data files of [tests], without duplicates: several generated classes usually run the same file. Tests that
+ * are not found in the current checkout or have no test data contribute nothing.
+ */
+internal fun findFailedTestDataFiles(project: Project, tests: List<FailedTest>): List<VirtualFile> =
+    tests.mapNotNull { test -> findFailedTestDataFile(project, test) }.distinct()
+
+private fun findFailedTestDataFile(project: Project, test: FailedTest): VirtualFile? {
+    val methodName = test.methodName ?: return null
+    val classFqName = failedTestClassFqName(test) ?: return null
+    val psiClass = findFailedTestClass(project, classFqName) ?: return null
+
+    return psiClass.findMethodsByName(methodName, true).firstNotNullOfOrNull { method -> method.findTestDataFile(project) }
 }
 
 private fun parseFailedTest(occurrence: JsonObject): FailedTest {

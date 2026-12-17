@@ -81,6 +81,29 @@ class TestDataManagerCommandBuilderTest {
     }
 
     @Test
+    fun `title names all paths by default`() {
+        assertBuilder(
+            expectedCommand =
+                "checkTestData -Porg.jetbrains.kotlin.testDataManager.options.testDataPath=p/1,p/2,p/3,p/4,p/5,p/6 --continue",
+            expectedTitle = "Check Test Data: 1, 2, 3, 4, 5, 6",
+        ) {
+            testDataPaths = (1..6).map { "p/$it" }
+        }
+    }
+
+    @Test
+    fun `title with a limited number of paths`() {
+        assertBuilder(
+            expectedCommand =
+                "checkTestData -Porg.jetbrains.kotlin.testDataManager.options.testDataPath=p/1,p/2,p/3,p/4,p/5,p/6 --continue",
+            expectedTitle = "Check Test Data: 1, 2, 3, 4, 5, ...",
+        ) {
+            testDataPaths = (1..6).map { "p/$it" }
+            maxFileNamesInTitle = 5
+        }
+    }
+
+    @Test
     fun `duplicated file name in paths without mode`() {
         assertBuilder(
             expectedCommand =

@@ -69,6 +69,10 @@ follows it until it finishes. It is the same run a GitHub `/dry-run` comment or 
   and must exist there with a `@org.jetbrains.kotlin.test.TestMetadata` annotation to run; tests that cannot be
   found in the checkout are skipped. Only the failed tests that were fetched (at most 200) can be re-run, and
   muted tests are included. The run uses the same Gradle command as the `testGlobally` Run Anything action.
+- **Manage Test Data** in the context menu of builds, failed-test classes and failed tests runs `updateTestData` or
+  `checkTestData` for the test data files of the same failed tests, like the menu of the same name for files. It is shown
+  only if the Gradle project has these tasks. If none of the tests has a test data file in the checkout, a message says so
+  and nothing runs.
 - The branch context menu offers **Launch: Aggregate (master)** and **Launch: Safe Merge Dry Run (Rebase)** for the branch,
   "Checkout Branch", which checks the branch out in the current repository through the Git plugin's checkout flow
   (hidden for the checked out branch; a branch that does not exist locally is fetched first and checked out as a new
@@ -276,6 +280,16 @@ The "Run … Locally" context-menu actions share the launcher of the `testGlobal
 
 Since the lookup happens in the open project, only tests present in the checked out working tree can be re-run —
 a failed build of another branch runs only the tests that branch shares with the checkout.
+
+### Managing the test data of failed tests
+
+The context menus of builds, failed-test classes and failed tests reuse the "Manage Test Data" group of the Project view.
+Finding the files of up to 200 failed tests per build is too slow for opening a menu, so the tree provides a
+`TestDataFilesLookup` instead of selected files, and the actions run it in the background once they are performed.
+
+The file of a test (`FailedTests.kt` → `findFailedTestDataFiles`) is composed from the `@TestMetadata` of its method and
+class and the `@TestDataPath` of the class. Tests whose method or file is not in the checkout are left out, and a file
+that several test classes run is passed only once.
 
 ## Tests
 

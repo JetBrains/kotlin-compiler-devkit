@@ -10,6 +10,8 @@
   highlighted as a comment whatever the language of that file is.
 - Show the code owner of the opened file in the status bar, as defined in `.space/CODEOWNERS`. Click it to open the pages
   of the owners on GitHub or the rule that applies to the file.
+- Add "Manage Test Data" to the context menu of builds, failed test classes and failed tests in the "Kotlin PRs & Builds"
+  tool window. It checks or updates the test data files of the selected failed tests.
 
 ## 2026-12-16
 - Rework the split of the test data editor: each side has a header with the suffix of its file, and the controls of the

@@ -33,6 +33,11 @@ class TestDataManagerCommandBuilder {
     var goldenOnly: Boolean? = null
     var incremental: Boolean? = false
 
+    /**
+     * How many files [asTitle] names at most; null names all of them.
+     */
+    var maxFileNamesInTitle: Int? = null
+
     fun build(): String = buildString {
         append(mode.taskName)
         appendOption(propKey = "testDataPath", value = testDataPaths.takeIf { it.isNotEmpty() }?.joinToString(","))
@@ -65,7 +70,7 @@ class TestDataManagerCommandBuilder {
 
         if (testDataPaths.isNotEmpty()) {
             append(": ")
-            append(testDataPaths.joinToString { it.substringAfterLast('/') })
+            append(testDataPaths.joinToString(limit = maxFileNamesInTitle ?: -1) { it.substringAfterLast('/') })
         }
     }
 }

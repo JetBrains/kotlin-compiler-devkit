@@ -245,6 +245,8 @@ The "Kotlin PRs & Builds" tool window launches and follows the aggregate TeamCit
 
 - **Launch Test Run** runs the checked out branch; right-click any branch to run it instead.
 - Builds show their status, test counts and elapsed time; failed tests can be expanded and navigated to.
+- "Manage Test Data" in the context menu of a build, a failed test class or a failed test
+  [checks or updates the test data](#managing-test-data) of the failed tests.
 - The newest TeamCity runs of the checked out branch and of the branches with an open or merged pull request are fetched
   automatically, including
   safe merges — shown with dedicated safe-merge icons (dry runs say so in the icon, row and tooltip) and following

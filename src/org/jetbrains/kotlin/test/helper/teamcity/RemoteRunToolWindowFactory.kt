@@ -47,6 +47,7 @@ import git4idea.repo.GitRepositoryChangeListener
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import org.jetbrains.kotlin.test.helper.MyBundle
+import org.jetbrains.kotlin.test.helper.actions.test.data.manager.TestDataFilesLookup
 import org.jetbrains.kotlin.test.helper.executor.RunAndApplyDiffsExecutor
 import org.jetbrains.kotlin.test.helper.git.BranchWorktree
 import org.jetbrains.kotlin.test.helper.git.Git
@@ -346,6 +347,7 @@ private class RemoteRunToolWindowPanel(
         val runExecutor = DefaultRunExecutor.getRunExecutorInstance()
         val debugExecutor = DefaultDebugExecutor.getDebugExecutorInstance()
         val runAndApplyExecutor = RunAndApplyDiffsExecutor.getInstance()
+        val testDataManagerGroup = ActionManager.getInstance().getAction("TestDataManagerGroup")
         val buildPopupMenu = createPopupMenu(
             StopSelectedBuildAction(),
             OpenBuildInTeamCityAction(),
@@ -353,11 +355,13 @@ private class RemoteRunToolWindowPanel(
             RunFailedTestsAction(runExecutor),
             RunFailedTestsAction(debugExecutor),
             RunFailedTestsAction(runAndApplyExecutor),
+            testDataManagerGroup,
         )
         val failedTestClassPopupMenu = createPopupMenu(
             RunFailedTestsOfClassAction(runExecutor),
             RunFailedTestsOfClassAction(debugExecutor),
             RunFailedTestsOfClassAction(runAndApplyExecutor),
+            testDataManagerGroup,
             NavigateToFailedTestClassAction(),
         )
 
@@ -372,6 +376,7 @@ private class RemoteRunToolWindowPanel(
             RunTestLocallyAction(runExecutor),
             RunTestLocallyAction(debugExecutor),
             RunTestLocallyAction(runAndApplyExecutor),
+            testDataManagerGroup,
             navigateToTestDataAction,
             NavigateToFailedTestAction(),
         )
@@ -452,6 +457,11 @@ private class RemoteRunToolWindowPanel(
 
     override fun uiDataSnapshot(sink: DataSink) {
         super.uiDataSnapshot(sink)
+
+        val failedTests = failedTestsForContextMenu()
+        if (failedTests.isNotEmpty()) {
+            sink[TestDataFilesLookup.DATA_KEY] = TestDataFilesLookup { findFailedTestDataFiles(project, failedTests) }
+        }
 
         val node = selectedFailedTest() ?: return
         val test = node.test
@@ -1306,11 +1316,24 @@ private class RemoteRunToolWindowPanel(
         executor.icon,
     ) {
         override fun actionPerformed(e: AnActionEvent) {
-            val service = project.getServiceIfCreated(TeamCityBuildStatusService::class.java) ?: return
-            selectedBuildsInSelection(tree)
-                .flatMap { build -> service.failedTests(build.buildId)?.tests.orEmpty() }
-                .runLocally(executor)
+            failedTestsOfSelectedBuilds().runLocally(executor)
         }
+    }
+
+    /**
+     * The failed tests the context menu of the selection applies to: those of the selected builds in the menu of a
+     * build, and the selected tests and classes in the menus of these.
+     */
+    private fun failedTestsForContextMenu(): List<FailedTest> = when (tree.selectionPath?.lastPathComponent) {
+        is BuildNode, is MoreFailedTestsNode -> failedTestsOfSelectedBuilds()
+        is FailedTestClassNode, is FailedTestNode -> failedTestsInSelection(tree)
+        else -> emptyList()
+    }
+
+    private fun failedTestsOfSelectedBuilds(): List<FailedTest> {
+        val service = project.getServiceIfCreated(TeamCityBuildStatusService::class.java) ?: return emptyList()
+        return selectedBuildsInSelection(tree)
+            .flatMap { build -> service.failedTests(build.buildId)?.tests.orEmpty() }
     }
 
     /**
