@@ -36,6 +36,12 @@ Use JetBrains MCP `get_run_configurations()` or these pre-configured options:
 - **Run Tests** - Executes test suite
 - **Run Verifications** - Runs plugin verification
 
+## Changelog
+
+Add an entry for every user-visible change to the section of the current date (`## YYYY-MM-DD`) in `CHANGELOG.md`. If there is none, create it
+above the other sections. NEVER add a section for a version: GitHub Actions publishes every push to `master` and generates the version.
+The latest sections are the "What's New" of the plugin on JetBrains Marketplace.
+
 ## Architecture
 
 ### Core Components

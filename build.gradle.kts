@@ -61,6 +61,19 @@ intellijPlatform {
                 .joinToString("\n")
                 .run { markdownToHTML(this) }
 
+        // Provide the latest sections of CHANGELOG.md. They are grouped by date, as the version is only generated in GitHub Actions.
+        changeNotes =
+            File(projectDir, "CHANGELOG.md")
+                .readText()
+                .lines()
+                .joinToString("\n")
+                .split("\n## ")
+                .drop(1)
+                .take(5)
+                .joinToString("\n") { "## $it" }
+                .replace("](docs/", "](https://github.com/JetBrains/kotlin-compiler-devkit/blob/master/docs/")
+                .run { markdownToHTML(this) }
+
         ideaVersion {
             sinceBuild = "262"
             untilBuild = provider { null }
