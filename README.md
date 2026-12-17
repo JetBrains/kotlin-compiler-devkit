@@ -168,10 +168,10 @@ If the MCP server of the IDE is enabled, AI agents can call the tool `get_kotlin
 directories. It returns the arguments for `./gradlew` that run exactly their tests, quoted for Bash and PowerShell, so that
 agents don't have to guess the names of generated classes.
 
-By default, the command uses the standard JVM runner, and the other runners are listed by module. Agents can ask for
-specific runners by class name, Gradle module or a test tag from the plugin settings, or for all of them. The tool itself
-doesn't run tests or change files. It doesn't know which test data belongs to the test data manager, so describe that in
-the guidelines for your agents.
+By default, the command uses the standard JVM runner, and the other runners are counted by module. Agents can ask for their
+names, and for specific runners by class name, Gradle module or a test tag from the plugin settings, or all of them. The
+tool itself doesn't run tests or change files. It doesn't know which test data belongs to the test data manager, so
+describe that in the guidelines for your agents.
 
 ### Copying Test Data without Metadata
 

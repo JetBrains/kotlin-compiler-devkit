@@ -32,7 +32,7 @@ class TestCommandResult(
     val gradleArguments: String? = null,
     @property:McpDescription("The runners in the command and what they cover")
     val runners: List<SelectedRunner> = emptyList(),
-    @property:McpDescription("All other runners that cover the paths. Pass names, modules or tags as `runners` to use them.")
+    @property:McpDescription("How many other runners cover the paths, by module. Pass modules, names or tags as `runners` to use them.")
     val otherRunners: List<RunnersOfModule> = emptyList(),
     @property:McpDescription("What to consider when running the command")
     val notes: List<String> = emptyList(),
@@ -51,7 +51,12 @@ class SelectedRunner(
 )
 
 @Serializable
-class RunnersOfModule(val module: String, val names: List<String>)
+class RunnersOfModule(
+    val module: String,
+    val count: Int,
+    @property:McpDescription("Only with `listRunners`")
+    val names: List<String> = emptyList(),
+)
 
 @Serializable
 class PathProblem(val path: String, val message: String)
@@ -110,8 +115,14 @@ private val DEFAULT_RUNNER_ORDER: Comparator<Runner> = compareBy(
 
 /**
  * Finds the Gradle command that runs the tests for the [inputs] with the [requestedRunners], or with a default one if there are none.
+ * The other runners are only counted, unless [listRunners] asks for their names: there can be dozens of them.
  */
-internal fun findTestCommand(project: Project, inputs: List<TestDataInput>, requestedRunners: List<String>): TestCommandResult {
+internal fun findTestCommand(
+    project: Project,
+    inputs: List<TestDataInput>,
+    requestedRunners: List<String>,
+    listRunners: Boolean,
+): TestCommandResult {
     val problems = mutableListOf<PathProblem>()
     val notes = mutableListOf<String>()
     val allRunners = mutableListOf<Runner>()
@@ -191,7 +202,9 @@ internal fun findTestCommand(project: Project, inputs: List<TestDataInput>, requ
             )
         },
         otherRunners = otherRunners.sortedWith(DEFAULT_RUNNER_ORDER).groupBy { it.module }
-            .map { (module, runners) -> RunnersOfModule(module, runners.map { it.name }) },
+            .map { (module, runners) ->
+                RunnersOfModule(module, runners.size, names = if (listRunners) runners.map { it.name } else emptyList())
+            },
         notes = notes,
         problems = problems,
     )

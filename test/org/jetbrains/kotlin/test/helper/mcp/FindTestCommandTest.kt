@@ -1,13 +1,16 @@
 package org.jetbrains.kotlin.test.helper.mcp
 
+import com.intellij.mcpserver.McpExpectedError
 import com.intellij.mcpserver.impl.util.asTools
 import com.intellij.openapi.module.Module
 import com.intellij.openapi.util.io.FileUtil
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import kotlinx.coroutines.runBlocking
 import org.jetbrains.kotlin.test.helper.TestDataPathsConfiguration
 import org.jetbrains.plugins.gradle.execution.test.runner.GradleTestTasksProvider
 import java.io.File
+import kotlin.test.assertFailsWith
 
 private const val BOX = "compiler/testData/codegen/box"
 
@@ -59,15 +62,27 @@ class FindTestCommandTest : BasePlatformTestCase() {
         assertEquals(listOf("JVM"), runner.tags)
         assertEquals(listOf("$BOX/enum/first.kt"), runner.paths)
         assertEquals("The standard JVM runner", runner.reason)
+        assertEquals(mapOf(":jvm" to 2, ":js" to 1), result.otherRunners.associate { it.module to it.count })
+        assertEmpty(result.otherRunners.flatMap { it.names })
+        assertEmpty(result.notes)
+        assertEmpty(result.problems)
+    }
+
+    fun testOtherRunnersAreNamedOnRequest() {
         assertEquals(
             mapOf(
                 ":jvm" to listOf("FirLightTreeBoxWithVariantTestGenerated", "FirPsiBoxTestGenerated"),
                 ":js" to listOf("JsBoxTestGenerated"),
             ),
-            result.otherRunners.associate { it.module to it.names },
+            find("$BOX/enum/first.kt", listRunners = true).otherRunners.associate { it.module to it.names },
         )
-        assertEmpty(result.notes)
-        assertEmpty(result.problems)
+    }
+
+    fun testEmptyPathsAreAnError() {
+        val error = assertFailsWith<McpExpectedError> {
+            runBlocking { TestCommandMcpToolset().get_kotlin_test_command(emptyList()) }
+        }
+        assertContains(error.mcpErrorText, "No paths were passed.")
     }
 
     fun testRequestedTagModuleAndName() {
@@ -92,7 +107,7 @@ class FindTestCommandTest : BasePlatformTestCase() {
 
         assertNull(result.gradleArguments)
         assertProblem(result, "$BOX/enum/first.kt", "No runner matching 'Native' covers it, only runners in :js, :jvm.")
-        assertContains(result.otherRunners.flatMap { it.names }.toString(), "JsBoxTestGenerated")
+        assertEquals(mapOf(":jvm" to 3, ":js" to 1), result.otherRunners.associate { it.module to it.count })
     }
 
     fun testDirectorySelectsClass() {
@@ -183,7 +198,7 @@ class FindTestCommandTest : BasePlatformTestCase() {
         val tool = TestCommandMcpToolset().asTools().single()
 
         assertEquals("get_kotlin_test_command", tool.descriptor.name)
-        assertContains(tool.descriptor.description, "ALWAYS call this before running tests for test data.")
+        assertContains(tool.descriptor.description, "Call this before running tests for test data, unless the test data manager manages it")
     }
 
     fun testEmptyValuesAreOptionalInSchema() {
@@ -193,8 +208,8 @@ class FindTestCommandTest : BasePlatformTestCase() {
         assertContains(schema.propertiesSchema.toString(), "gradleArguments")
     }
 
-    private fun find(vararg paths: String, runners: List<String> = emptyList()): TestCommandResult =
-        findTestCommand(project, paths.map { resolveTestDataPath(project, it) }, runners)
+    private fun find(vararg paths: String, runners: List<String> = emptyList(), listRunners: Boolean = false): TestCommandResult =
+        findTestCommand(project, paths.map { resolveTestDataPath(project, it) }, runners, listRunners)
 
     private fun argumentsOf(result: TestCommandResult): String =
         result.gradleArguments ?: throw AssertionError("No arguments, but problems: ${result.problems.map { it.message }}")

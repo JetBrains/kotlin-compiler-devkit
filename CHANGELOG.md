@@ -16,6 +16,8 @@
   are still listed last in their class.
 - Add the MCP tool `get_kotlin_test_command` for AI agents. It returns the Gradle arguments that run the tests for the
   given test data files or directories.
+- Shorten the result of `get_kotlin_test_command`: the other runners are counted by module, and only named with
+  `listRunners`. An empty list of paths is now an error instead of an empty result.
 
 ## 2026-12-16
 - Rework the split of the test data editor: each side has a header with the suffix of its file, and the controls of the
