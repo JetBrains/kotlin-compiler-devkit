@@ -63,6 +63,7 @@ The latest sections are the "What's New" of the plugin on JetBrains Marketplace.
 | `inspections/` | Code inspections and intention actions |
 | `runAnything/` | "Run Anything" provider for `testGlobally` command |
 | `documentation/` | Quick documentation with severity badges for compiler diagnostics |
+| `codeowners/` | Status bar widget with the owners of the opened file from `.space/CODEOWNERS` |
 
 ### Extension Points
 
@@ -74,6 +75,7 @@ The plugin registers extensions in `resources/META-INF/plugin.xml`:
 - `completion.contributor` - Directive completion
 - `psi.referenceContributor` - Directive references
 - `platform.backend.documentation.psiTargetProvider` - Quick documentation for compiler diagnostics
+- `statusBarWidgetFactory` - Code owners of the opened file
 
 ## JetBrains IDE MCP - MANDATORY for file and project operations
 

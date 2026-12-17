@@ -37,6 +37,9 @@
                      description="Kotlin Compiler DevKit (experimental): in the Project View, nest the variants of a test data file (foo.txt, foo.fir.txt, foo.ll.kt) under its main file (foo.kt). Works in the configured test data files only, with the Project View's File Nesting option on."/>
         <projectConfigurable bundle="messages.MyBundle" instance="org.jetbrains.kotlin.test.helper.TestDataPathsConfigurable"
                              key="pluginSettingsDisplayName"/>
+        <statusBarWidgetFactory id="KotlinCompilerDevKitCodeOwners"
+                                implementation="org.jetbrains.kotlin.test.helper.codeowners.CodeOwnersStatusBarWidgetFactory"
+                                order="before Position"/>
 
         <!-- For some reason, doesn't work when put into `<extensions defaultExtensionNs="org.jetbrains.kotlin">`. -->
         <!-- Also, `order="first"` is important somehow. -->

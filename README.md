@@ -225,6 +225,14 @@ regular Project view.
 The Project view can nest related files below their test data file. This is experimental: enable
 `kotlin.compiler.devkit.project.view.nest.test.data.variants` in the registry and keep "File Nesting" turned on.
 
+### Code Owners in the Status Bar
+
+![Code Owners](pic/code_owners_widget.png)
+
+In projects with a `.space/CODEOWNERS` file, the status bar shows who owns the opened file. Click it to open the pages of
+the owners on GitHub, or to go to the rule that applies to the file. To hide it, uncheck "Code Owners" in the context menu
+of the status bar.
+
 ### Kotlin PRs & Builds Tool Window
 
 > **Note:** Requires the bundled Git plugin and the

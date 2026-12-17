@@ -8,6 +8,8 @@
   window. The tooltip shows the full path.
 - Don't treat the `GENERATED_FIR_TAGS` comment at the end of a test data file as a part of its last `// FILE:`. It is now
   highlighted as a comment whatever the language of that file is.
+- Show the code owner of the opened file in the status bar, as defined in `.space/CODEOWNERS`. Click it to open the pages
+  of the owners on GitHub or the rule that applies to the file.
 
 ## 2026-12-16
 - Rework the split of the test data editor: each side has a header with the suffix of its file, and the controls of the
