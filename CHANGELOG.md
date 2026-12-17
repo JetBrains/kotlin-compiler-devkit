@@ -44,6 +44,8 @@
 - Fetch the TeamCity builds of the checked out branch and of every branch with an open or merged pull request in the
   "Kotlin PRs & Builds" tool window instead of the 10 most recently checked out branches. Use "Refresh Branch" for other
   branches.
+- Don't treat the `GENERATED_FIR_TAGS` comment at the end of a test data file as a part of its last `// FILE:`. It is now
+  highlighted as a comment whatever the language of that file is.
 
 ## 1.0.155
 - Add the "Remote Run" tool window: launch, follow and stop aggregate TeamCity test runs for local branches, with test

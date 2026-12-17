@@ -16,6 +16,10 @@ class MultifileTestDataParser : PsiParser {
         parsePreamble(builder, hasStructuralDirectives)
 
         while (!builder.eof()) {
+            if (builder.tokenType == MULTIFILE_GENERATED_TAGS) {
+                parseGeneratedTags(builder)
+                continue
+            }
             if (!parseEntry(builder, hasStructuralDirectives)) {
                 val invalid = builder.mark()
                 builder.advanceLexer()
@@ -27,11 +31,21 @@ class MultifileTestDataParser : PsiParser {
         return builder.treeBuilt
     }
 
+    /**
+     * The generated tags describe the whole test data file, so they are a direct child of the root rather than a part of the last entry.
+     */
+    private fun parseGeneratedTags(builder: PsiBuilder) {
+        builder.advanceLexer()
+        while (builder.tokenType == MULTIFILE_NEW_LINE) {
+            builder.advanceLexer()
+        }
+    }
+
     private fun parsePreamble(
         builder: PsiBuilder,
         hasStructuralDirectives: Boolean,
     ) {
-        if (hasStructuralDirectives && builder.tokenType != null && builder.tokenType != MULTIFILE_MODULE_LINE && builder.tokenType != MULTIFILE_FILE_LINE) {
+        if (hasStructuralDirectives && !isAtBlockEnd(builder)) {
             val preamble = builder.mark()
             parseBlockBody(builder)
             preamble.done(MULTIFILE_PREAMBLE)
@@ -82,7 +96,7 @@ class MultifileTestDataParser : PsiParser {
             fileHeader.done(MULTIFILE_FILE_HEADER)
         }
 
-        if (builder.tokenType != null && builder.tokenType != MULTIFILE_MODULE_LINE && builder.tokenType != MULTIFILE_FILE_LINE) {
+        if (!isAtBlockEnd(builder)) {
             val content = builder.mark()
             parseBlockBody(builder)
             content.done(MULTIFILE_FILE_CONTENT)
@@ -97,7 +111,7 @@ class MultifileTestDataParser : PsiParser {
     }
 
     private fun parseBlockBody(builder: PsiBuilder) {
-        while (builder.tokenType != null && builder.tokenType != MULTIFILE_MODULE_LINE && builder.tokenType != MULTIFILE_FILE_LINE) {
+        while (!isAtBlockEnd(builder)) {
             if (builder.tokenType == MULTIFILE_TEXT_BLOCK) {
                 val textBlock = builder.mark()
                 builder.advanceLexer()
@@ -107,6 +121,12 @@ class MultifileTestDataParser : PsiParser {
             builder.advanceLexer()
         }
     }
+
+    private fun isAtBlockEnd(builder: PsiBuilder): Boolean =
+        when (builder.tokenType) {
+            null, MULTIFILE_MODULE_LINE, MULTIFILE_FILE_LINE, MULTIFILE_GENERATED_TAGS -> true
+            else -> false
+        }
 
     companion object {
         private val STRUCTURAL_DIRECTIVE_REGEX = """^//\s*(?:FILE|MODULE)""".toRegex()

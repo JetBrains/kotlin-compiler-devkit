@@ -25,6 +25,7 @@ internal val MULTIFILE_TEXT_FILE: IFileElementType = IFileElementType(MultifileT
 internal val MULTIFILE_COMMENT_LINE = MultifileTestDataCommentTokenType("MULTIFILE_COMMENT_LINE")
 internal val MULTIFILE_MODULE_LINE = MultifileTestDataCommentTokenType("MULTIFILE_MODULE_LINE")
 internal val MULTIFILE_FILE_LINE = MultifileTestDataCommentTokenType("MULTIFILE_FILE_LINE")
+internal val MULTIFILE_GENERATED_TAGS = MultifileTestDataCommentTokenType("MULTIFILE_GENERATED_TAGS")
 internal val MULTIFILE_TEXT_BLOCK = MultifileTestDataTokenType("MULTIFILE_TEXT_BLOCK")
 internal val MULTIFILE_NEW_LINE = MultifileTestDataWhiteSpaceTokenType("MULTIFILE_NEW_LINE")
 

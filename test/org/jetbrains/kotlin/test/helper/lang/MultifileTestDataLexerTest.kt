@@ -177,6 +177,68 @@ class MultifileTestDataLexerTest {
         )
     }
 
+    @Test
+    fun `generated tags are not a part of the last file`() {
+        assertEquals(
+            listOf(
+                "MULTIFILE_FILE_LINE:// FILE: test.kt\\n",
+                "MULTIFILE_TEXT_BLOCK:class A\\n\\n",
+                "MULTIFILE_FILE_LINE:// FILE: lombok.config\\n",
+                "MULTIFILE_TEXT_BLOCK:lombok.log.fieldIsStatic=false\\n\\n",
+                "MULTIFILE_GENERATED_TAGS:/* GENERATED_FIR_TAGS: classDeclaration, getter,\\nstringLiteral */",
+                "MULTIFILE_NEW_LINE:\\n",
+            ),
+            tokenize(
+                """
+                // FILE: test.kt
+                class A
+                
+                // FILE: lombok.config
+                lombok.log.fieldIsStatic=false
+                
+                /* GENERATED_FIR_TAGS: classDeclaration, getter,
+                stringLiteral */
+                
+                """.trimIndent(),
+            ),
+        )
+    }
+
+    @Test
+    fun `generated tags are split off without file directives`() {
+        assertEquals(
+            listOf(
+                "MULTIFILE_TEXT_BLOCK:class A\\n\\n",
+                "MULTIFILE_GENERATED_TAGS:/* GENERATED_FIR_TAGS: classDeclaration */",
+            ),
+            tokenize(
+                """
+                class A
+                
+                /* GENERATED_FIR_TAGS: classDeclaration */
+                """.trimIndent(),
+            ),
+        )
+    }
+
+    @Test
+    fun `generated tags followed by code stay a part of the content`() {
+        assertEquals(
+            listOf(
+                "MULTIFILE_FILE_LINE:// FILE: sample.kt\\n",
+                "MULTIFILE_TEXT_BLOCK:class A\\n/* GENERATED_FIR_TAGS: classDeclaration */\\nclass B",
+            ),
+            tokenize(
+                """
+                // FILE: sample.kt
+                class A
+                /* GENERATED_FIR_TAGS: classDeclaration */
+                class B
+                """.trimIndent(),
+            ),
+        )
+    }
+
     private fun tokenize(text: String): List<String> {
         val lexer = MultifileTestDataLexer()
         lexer.start(text)

@@ -17,6 +17,7 @@ import com.intellij.psi.util.PsiTreeUtil
  * Structure:
  * - optional [MultifileTestDataPreamble] containing top-level comments and blank lines
  * - zero or more [MultifileTestDataEntry] blocks
+ * - optional trailing `GENERATED_FIR_TAGS` comment, which belongs to the whole test data file rather than to the last entry
  *
  * Each [MultifileTestDataEntry] contains:
  * - optional [MultifileTestDataModuleHeader]

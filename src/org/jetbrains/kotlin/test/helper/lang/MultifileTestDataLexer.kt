@@ -49,6 +49,11 @@ class MultifileTestDataLexer : LexerBase() {
             return
         }
 
+        generatedTagsEnd(tokenStart)?.let { end ->
+            setToken(MULTIFILE_GENERATED_TAGS, end, state)
+            return
+        }
+
         when (state) {
             BEFORE_FIRST_ENTRY -> locateBeforeFirstEntry()
             AFTER_MODULE_HEADER -> locateAfterModuleHeader()
@@ -101,12 +106,29 @@ class MultifileTestDataLexer : LexerBase() {
     private fun nextTextBlockEnd(offset: Int): Int {
         var cursor = offset
         while (cursor < endOffset) {
-            if (isModuleHeaderAt(cursor) || isFileHeaderAt(cursor)) {
+            if (isModuleHeaderAt(cursor) || isFileHeaderAt(cursor) || generatedTagsEnd(cursor) != null) {
                 return cursor
             }
             cursor = lineEnd(cursor)
         }
         return endOffset
+    }
+
+    /**
+     * Returns the end offset of the `GENERATED_FIR_TAGS` footer if it starts at [offset].
+     *
+     * The test infrastructure appends this comment to the whole test data file, so it doesn't belong to the last `// FILE:`.
+     * A comment that is followed by anything but whitespace is not a footer and stays a part of the surrounding content.
+     */
+    private fun generatedTagsEnd(offset: Int): Int? {
+        if (!buffer.startsWith(GENERATED_TAGS_PREFIX, offset)) return null
+
+        val commentEnd = buffer.indexOf(COMMENT_SUFFIX, offset + GENERATED_TAGS_PREFIX.length)
+        if (commentEnd == -1) return null
+
+        val end = commentEnd + COMMENT_SUFFIX.length
+        if (end > endOffset) return null
+        return end.takeIf { (end until endOffset).all { buffer[it].isWhitespace() } }
     }
 
     private fun isFileHeaderAt(offset: Int): Boolean = isDirectiveLine(offset, "FILE")
@@ -188,5 +210,8 @@ class MultifileTestDataLexer : LexerBase() {
         const val BEFORE_FIRST_ENTRY = 0
         const val AFTER_MODULE_HEADER = 1
         const val AFTER_FILE_HEADER = 2
+
+        const val GENERATED_TAGS_PREFIX = "/* GENERATED_FIR_TAGS:"
+        const val COMMENT_SUFFIX = "*/"
     }
 }
