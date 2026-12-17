@@ -73,10 +73,20 @@ internal fun failedTestClassFqName(test: FailedTest): String? {
     return qualifiedName.replace('$', '.')
 }
 
+/**
+ * Groups [tests] by class in the order they are shown: classes are sorted by their qualified name, with the tests
+ * without a class last. The tests of a class are sorted by their display name, with the muted ones last.
+ */
 internal fun groupFailedTestsByClass(tests: List<FailedTest>): List<FailedTestClassGroup> =
-    tests.groupBy(::failedTestClassFqName).map { (classFqName, classTests) ->
-        FailedTestClassGroup(classFqName, classTests)
-    }
+    tests.groupBy(::failedTestClassFqName)
+        .map { (classFqName, classTests) -> FailedTestClassGroup(classFqName, classTests.sortedWith(failedTestOrder)) }
+        .sortedWith(failedTestClassOrder)
+
+private val failedTestOrder: Comparator<FailedTest> =
+    compareBy<FailedTest> { test -> test.isMuted }.thenBy(String.CASE_INSENSITIVE_ORDER) { test -> test.displayName }
+
+private val failedTestClassOrder: Comparator<FailedTestClassGroup> =
+    compareBy(nullsLast(String.CASE_INSENSITIVE_ORDER)) { group -> group.classFqName }
 
 internal fun findFailedTestClass(project: Project, classFqName: String): PsiClass? =
     JavaPsiFacade.getInstance(project).findClass(classFqName, GlobalSearchScope.allScope(project))

@@ -848,9 +848,8 @@ private class RemoteRunToolWindowPanel(
                         isPinned = rememberedBuild.buildId in content.pinnedBuildIds,
                     )
                     groupFailedTestsByClass(failedTests?.tests.orEmpty()).forEach { testGroup ->
-                        val sortedTests = testGroup.tests.sortedBy { failedTest -> failedTest.isMuted }
                         if (testGroup.classFqName == null) {
-                            sortedTests.forEach { failedTest ->
+                            testGroup.tests.forEach { failedTest ->
                                 buildNode.add(
                                     FailedTestNode(
                                         rememberedBuild,
@@ -860,8 +859,8 @@ private class RemoteRunToolWindowPanel(
                             }
                         } else {
                             val classNode =
-                                FailedTestClassNode(rememberedBuild, testGroup.classFqName, sortedTests.size)
-                            sortedTests.forEach { failedTest ->
+                                FailedTestClassNode(rememberedBuild, testGroup.classFqName, testGroup.tests.size)
+                            testGroup.tests.forEach { failedTest ->
                                 classNode.add(
                                     FailedTestNode(
                                         rememberedBuild,

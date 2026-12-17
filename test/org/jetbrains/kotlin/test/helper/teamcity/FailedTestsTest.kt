@@ -115,9 +115,9 @@ class FailedTestsTest {
 
         assertEquals(
             listOf(
+                FailedTestClassGroup("org.first.Outer.Inner", listOf(nestedClassTest)),
                 FailedTestClassGroup("org.first.SampleTest", listOf(firstTest, sameClassMutedTest)),
                 FailedTestClassGroup("org.second.SampleTest", listOf(sameSimpleNameInAnotherPackage)),
-                FailedTestClassGroup("org.first.Outer.Inner", listOf(nestedClassTest)),
                 FailedTestClassGroup(null, listOf(unclassifiedTest)),
             ),
             groupFailedTestsByClass(
@@ -131,6 +131,33 @@ class FailedTestsTest {
             ),
         )
         assertEquals(2, FailedTestsResult(listOf(firstTest, sameClassMutedTest), totalCount = 4).remainingCount)
+    }
+
+    @Test
+    fun sortsFailedTestClassesAndTheirTestsAlphabetically() {
+        fun test(className: String?, methodName: String, isMuted: Boolean = false) =
+            failedTest(packageName = null, className = className, methodName = methodName, isMuted = isMuted)
+
+        val groups = groupFailedTestsByClass(
+            listOf(
+                test(null, "withoutClass"),
+                test("SecondTest", "testB"),
+                test("firstTest", "testMuted", isMuted = true),
+                test("firstTest", "testc"),
+                test("firstTest", "testD"),
+                test("firstTest", "testA"),
+                test("firstTest", "testAlsoMuted", isMuted = true),
+            ),
+        )
+
+        assertEquals(
+            listOf(
+                "firstTest" to listOf("testA", "testc", "testD", "testAlsoMuted", "testMuted"),
+                "SecondTest" to listOf("testB"),
+                null to listOf("withoutClass"),
+            ),
+            groups.map { group -> group.classFqName to group.tests.map { test -> test.displayName } },
+        )
     }
 
     private fun failedTest(

@@ -58,6 +58,7 @@ follows it until it finishes. It is the same run a GitHub `/dry-run` comment or 
 - Build rows show test counts and, while scheduling or running, the elapsed time.
 - Expand a failed build to list its failed tests; double-click a test or use its context menu's "Navigate to Test"
   action to open it in the editor when its source is found. If the source cannot be found, no navigation occurs.
+  The classes and the tests in them are sorted alphabetically, with the muted tests of a class last.
   The test context menu can also "Run Test Locally"; a failed-test class row's context menu offers "Navigate to
   Class" and "Run Failed Tests of This Class Locally". Test, class and build rows can be multi-selected
   (Ctrl/Cmd-click); right-clicking inside the selection keeps it, and the "Run … Locally" actions then run the
