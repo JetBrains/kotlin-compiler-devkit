@@ -193,7 +193,7 @@ private class RemoveFinishedBranchesDialog(
 
             rootComponent.add(checkBox, BorderLayout.NORTH)
             secondaryLabel.horizontalAlignment = SwingConstants.LEADING
-            val worktreesLabel = getItemAt(index)?.let(::worktreesText)?.let { text ->
+            val worktreesLabel = getItemAt(index)?.let { item -> checkedOutText(item.worktrees) }?.let { text ->
                 JLabel(text).apply {
                     font = secondaryLabel.font
                     foreground = secondaryLabel.foreground
@@ -284,22 +284,22 @@ private class RemoveFinishedBranchesDialog(
 
         return MyBundle.message("teamcity.remove.branches.newer.commits", text)
     }
+}
 
-    private fun worktreesText(removableBranch: RemovableBranch): String? {
-        if (removableBranch.worktrees.isEmpty()) return null
+/**
+ * Tells the paths of the [worktrees] a branch is checked out in, or null if there are none.
+ */
+internal fun checkedOutText(worktrees: List<BranchWorktree>): String? {
+    if (worktrees.isEmpty()) return null
 
-        return MyBundle.message(
-            "teamcity.remove.branches.checked.out",
-            removableBranch.worktrees.joinToString(transform = ::worktreeText),
-        )
-    }
+    return MyBundle.message("teamcity.remove.branches.checked.out", worktrees.joinToString(transform = ::worktreeText))
+}
 
-    private fun worktreeText(worktree: BranchWorktree): String {
-        val path = FileUtil.getLocationRelativeToUserHome(worktree.path.toString(), false)
-        return when {
-            worktree.isMissing -> MyBundle.message("teamcity.remove.branches.worktree.missing", path)
-            worktree.isCurrent -> MyBundle.message("teamcity.remove.branches.worktree.current", path)
-            else -> path
-        }
+private fun worktreeText(worktree: BranchWorktree): String {
+    val path = FileUtil.getLocationRelativeToUserHome(worktree.path.toString(), false)
+    return when {
+        worktree.isMissing -> MyBundle.message("teamcity.remove.branches.worktree.missing", path)
+        worktree.isCurrent -> MyBundle.message("teamcity.remove.branches.worktree.current", path)
+        else -> path
     }
 }

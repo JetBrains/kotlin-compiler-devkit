@@ -45,8 +45,10 @@ import git4idea.branch.GitBrancher
 import git4idea.repo.GitRepository
 import git4idea.repo.GitRepositoryChangeListener
 import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
 import org.jetbrains.kotlin.test.helper.MyBundle
 import org.jetbrains.kotlin.test.helper.executor.RunAndApplyDiffsExecutor
+import org.jetbrains.kotlin.test.helper.git.BranchWorktree
 import org.jetbrains.kotlin.test.helper.git.Git
 import org.jetbrains.kotlin.test.helper.git.currentBranchName
 import org.jetbrains.kotlin.test.helper.git.kotlinMonorepoRepository
@@ -66,6 +68,8 @@ import javax.swing.tree.DefaultMutableTreeNode
 import javax.swing.tree.DefaultTreeModel
 import javax.swing.tree.TreeCellRenderer
 import javax.swing.tree.TreePath
+import kotlin.io.path.name
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * The Remote Run tool window, shown to the user as "Kotlin PRs & Builds", is only offered in Kotlin
@@ -115,6 +119,7 @@ private class BranchGroupNode(val group: RemoteRunBranchGroup) : DefaultMutableT
  *
  * @property isRemoteOnly whether the branch does not exist locally; see [buildsOfListedBranches] for why it is listed.
  * @property pullRequest the open or merged pull request of the branch.
+ * @property otherWorktrees where the branch is checked out besides the project's own checkout.
  * @property isPinned whether the branch has builds that are listed only because the user requested them.
  */
 private class BranchNode(
@@ -123,6 +128,7 @@ private class BranchNode(
     val isRemoteOnly: Boolean,
     val pullRequest: BranchPullRequest?,
     val reviewBadge: RemoteRunReviewBadge?,
+    val otherWorktrees: List<BranchWorktree>,
     val isPinned: Boolean,
 ) : DefaultMutableTreeNode(branchName) {
     override fun isLeaf(): Boolean = false
@@ -183,6 +189,7 @@ private data class TreeContent(
     val failedTests: Map<String, FailedTestsResult>,
     val pullRequestsByBranch: Map<String, BranchPullRequest>,
     val remotePullRequestBranchNames: List<String>,
+    val otherWorktreesByBranch: Map<String, List<BranchWorktree>>,
     val filterText: String,
 ) {
     val pullRequestTitlesByBranch: Map<String, String>
@@ -224,6 +231,22 @@ private class RemoteRunToolWindowPanel(
      */
     private var shownContent: TreeContent? = null
 
+    /**
+     * The worktrees besides the project's own checkout, by the branch checked out there; kept up to
+     * date by [worktreesJob]. EDT only.
+     */
+    private var otherWorktreesByBranch: Map<String, List<BranchWorktree>> = emptyMap()
+
+    /**
+     * Reloads [otherWorktreesByBranch] while the tool window is visible. EDT only.
+     */
+    private var worktreesJob: Job? = null
+
+    /**
+     * Makes [worktreesJob] reload right away instead of after [worktreesReloadInterval].
+     */
+    private val worktreesReloadRequests = Channel<Unit>(Channel.CONFLATED)
+
     init {
         actionToolbar = createToolbar()
         toolbar = actionToolbar.component
@@ -262,7 +285,7 @@ private class RemoteRunToolWindowPanel(
                     return branchCellRenderer.render(
                         branchComponent = component,
                         hasPullRequest = false,
-                        currentBranchMarker = null,
+                        checkoutMarker = null,
                         background = component.background,
                         toolTip = branchRenderer.rowToolTip,
                         pinToolTipText = MyBundle.message("teamcity.window.pin.tooltip"),
@@ -270,16 +293,11 @@ private class RemoteRunToolWindowPanel(
                 }
 
                 val branch = value as? BranchNode ?: return component
-                val marker = if (branch.isCurrent) {
-                    MyBundle.message("teamcity.current.branch.marker")
-                } else {
-                    null
-                }
 
                 return branchCellRenderer.render(
                     branchComponent = component,
                     hasPullRequest = branch.pullRequest != null,
-                    currentBranchMarker = marker,
+                    checkoutMarker = checkoutMarker(branch.isCurrent, branch.otherWorktrees),
                     background = component.background,
                     toolTip = branchRenderer.rowToolTip,
                     review = branch.reviewBadge,
@@ -412,7 +430,10 @@ private class RemoteRunToolWindowPanel(
         )
         messageBusConnection.subscribe(
             GitRepository.GIT_REPO_CHANGE,
-            GitRepositoryChangeListener { scheduleTreeRebuild() },
+            GitRepositoryChangeListener {
+                worktreesReloadRequests.trySend(Unit)
+                scheduleTreeRebuild()
+            },
         )
         messageBusConnection.subscribe(
             ToolWindowManagerListener.TOPIC,
@@ -458,6 +479,34 @@ private class RemoteRunToolWindowPanel(
         if (isVisible) requestPullRequestRefresh()
         TeamCityBuildStatusService.getInstance(project).setPollingActive(isVisible)
         if (isVisible) elapsedTimeTimer.start() else elapsedTimeTimer.stop()
+        updateWorktreesJob(isVisible)
+    }
+
+    /**
+     * Switching the branch of another worktree changes nothing this project's Git integration
+     * watches, so the worktrees are also reloaded regularly.
+     */
+    private fun updateWorktreesJob(isVisible: Boolean) {
+        if (!isVisible) {
+            worktreesJob?.cancel()
+            worktreesJob = null
+            return
+        }
+        if (worktreesJob?.isActive == true) return
+
+        worktreesJob = navigationScope.launch(Dispatchers.IO) {
+            while (true) {
+                val worktreesByBranch = project.kotlinMonorepoRepository()
+                    ?.let { repository -> Git.worktreesByBranch(repository) }
+                    .orEmpty()
+                withContext(Dispatchers.EDT) {
+                    otherWorktreesByBranch = withoutCurrentWorktree(worktreesByBranch)
+                    rebuildTreeModel()
+                }
+
+                withTimeoutOrNull(worktreesReloadInterval) { worktreesReloadRequests.receive() }
+            }
+        }
     }
 
     /**
@@ -601,6 +650,7 @@ private class RemoteRunToolWindowPanel(
             }.toMap(),
             pullRequestsByBranch = pullRequestsByBranch,
             remotePullRequestBranchNames = remotePullRequestBranchNames,
+            otherWorktreesByBranch = otherWorktreesByBranch,
             filterText = searchField.text,
         )
         if (content == shownContent) return
@@ -771,6 +821,7 @@ private class RemoteRunToolWindowPanel(
                 isRemoteOnly = branchName !in existingBranchNames,
                 pullRequest = branchPullRequest,
                 reviewBadge = branchPullRequest?.let(::pullRequestReviewBadge),
+                otherWorktrees = content.otherWorktreesByBranch[branchName].orEmpty(),
                 isPinned = branchBuilds.any { build -> build.buildId in content.pinnedBuildIds },
             )
             if (launchProgress != null && launchProgress.branchName == branchName) {
@@ -1063,6 +1114,7 @@ private class RemoteRunToolWindowPanel(
             /* The pull requests decide which branches the builds are fetched for, so they come first. */
             requestPullRequestRefresh()
             TeamCityBuildStatusService.getInstance(project).requestRefresh()
+            worktreesReloadRequests.trySend(Unit)
         }
     }
 
@@ -1377,8 +1429,9 @@ private class RemoteRunToolWindowPanel(
                     } else {
                         ""
                     }
+                    val worktreesLine = checkedOutText(value.otherWorktrees)?.let { text -> text + "\n" }.orEmpty()
                     rowToolTip = remoteRunToolTip(
-                        pullRequestLine + remoteLine + MyBundle.message("teamcity.window.branch.tooltip")
+                        pullRequestLine + remoteLine + worktreesLine + MyBundle.message("teamcity.window.branch.tooltip")
                     )
                 }
 
@@ -1507,6 +1560,33 @@ private class RemoteRunToolWindowPanel(
 
 }
 
+private val worktreesReloadInterval = 30.seconds
+
+/**
+ * Leaves out the project's own checkout, whose branch is marked as the current one.
+ */
+internal fun withoutCurrentWorktree(
+    worktreesByBranch: Map<String, List<BranchWorktree>>,
+): Map<String, List<BranchWorktree>> = worktreesByBranch
+    .mapValues { (_, worktrees) -> worktrees.filterNot { worktree -> worktree.isCurrent } }
+    .filterValues { worktrees -> worktrees.isNotEmpty() }
+
+/**
+ * Tells where a branch is checked out, or null if it is not: in the project and in [otherWorktrees],
+ * which are named by their folders; their paths are in the tooltip.
+ */
+internal fun checkoutMarker(isCurrent: Boolean, otherWorktrees: List<BranchWorktree>): String? {
+    val currentMarker = if (isCurrent) MyBundle.message("teamcity.current.branch.marker") else null
+    val worktreesMarker = if (otherWorktrees.isEmpty()) {
+        null
+    } else {
+        val folderNames = otherWorktrees.joinToString { worktree -> worktree.path.name }
+        MyBundle.message("teamcity.worktree.branch.marker", folderNames)
+    }
+
+    return listOfNotNull(currentMarker, worktreesMarker).joinToString(" ").ifEmpty { null }
+}
+
 /**
  * A tooltip showing [text] as it is, line breaks included: any markup in it is escaped.
  */
@@ -1586,7 +1666,7 @@ internal class RemoteRunBranchCellRenderer(
         border = JBUI.Borders.emptyLeft(2)
         iconTextGap = JBUI.scale(2)
     }
-    private val currentBranchMarker = JBLabel().apply {
+    private val checkoutMarkerLabel = JBLabel().apply {
         isOpaque = false
     }
     private val pinBadge = JBLabel(pinIcon).apply {
@@ -1610,6 +1690,7 @@ internal class RemoteRunBranchCellRenderer(
     private val badgeToolTipTexts = mutableMapOf<JComponent, String>()
 
     /**
+     * @param checkoutMarker tells where the branch is checked out, see [checkoutMarker].
      * @param pullRequestTitleMatches the parts of [pullRequestTitle] the search matched, if any.
      * @param pinToolTipText the tooltip of the pin icon, or null for a row that is not pinned.
      * @param unresolvedThreadCount shown next to the review icon unless it is 0.
@@ -1617,7 +1698,7 @@ internal class RemoteRunBranchCellRenderer(
     fun render(
         branchComponent: Component,
         hasPullRequest: Boolean,
-        currentBranchMarker: String?,
+        checkoutMarker: String?,
         background: Color?,
         toolTip: HtmlChunk?,
         review: RemoteRunReviewBadge? = null,
@@ -1633,14 +1714,14 @@ internal class RemoteRunBranchCellRenderer(
         panel.setToolTipText(toolTip)
         badgeToolTipTexts.clear()
         pullRequestBadge.border =
-            if (hasPullRequest && currentBranchMarker != null) JBUI.Borders.emptyLeft(4) else null
+            if (hasPullRequest && checkoutMarker != null) JBUI.Borders.emptyLeft(4) else null
         panel.add(branchComponent)
 
-        if (currentBranchMarker != null) {
-            this.currentBranchMarker.text = currentBranchMarker
-            this.currentBranchMarker.font = branchComponent.font.deriveFont(Font.ITALIC)
-            this.currentBranchMarker.foreground = branchComponent.foreground
-            panel.add(this.currentBranchMarker)
+        if (checkoutMarker != null) {
+            checkoutMarkerLabel.text = checkoutMarker
+            checkoutMarkerLabel.font = branchComponent.font.deriveFont(Font.ITALIC)
+            checkoutMarkerLabel.foreground = branchComponent.foreground
+            panel.add(checkoutMarkerLabel)
         }
 
         if (pinToolTipText != null) {

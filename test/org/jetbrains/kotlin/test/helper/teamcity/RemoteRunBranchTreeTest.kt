@@ -13,10 +13,12 @@ import com.intellij.ui.SimpleTextAttributes
 import com.intellij.util.ui.EmptyIcon
 import com.intellij.util.ui.JBUI
 import org.jetbrains.kotlin.test.helper.MyBundle
+import org.jetbrains.kotlin.test.helper.git.BranchWorktree
 import org.jetbrains.kotlin.test.helper.github.BranchPullRequest
 import org.jetbrains.kotlin.test.helper.github.MergedKotlinPullRequest
 import java.awt.Color
 import java.awt.event.MouseEvent
+import java.nio.file.Path
 import javax.swing.ImageIcon
 import javax.swing.JComponent
 import javax.swing.JLabel
@@ -236,6 +238,25 @@ class RemoteRunBranchTreeTest {
         )
 
         assertEquals(setOf("requested"), pinnedBuildIds)
+    }
+
+    @Test
+    fun onlyOtherWorktreesAreShownByTheNamesOfTheirFolders() {
+        val current = BranchWorktree(Path.of("projects", "kotlin"), isCurrent = true)
+        val second = BranchWorktree(Path.of("projects", "kotlin-jps"))
+        val missing = BranchWorktree(Path.of("projects", "kotlin-old"), isMissing = true)
+
+        val otherWorktreesByBranch = withoutCurrentWorktree(
+            mapOf("current" to listOf(current), "both" to listOf(current, second), "other" to listOf(second, missing)),
+        )
+
+        assertEquals(mapOf("both" to listOf(second), "other" to listOf(second, missing)), otherWorktreesByBranch)
+        assertNull(checkoutMarker(isCurrent = false, otherWorktrees = emptyList()))
+        assertEquals("(current)", checkoutMarker(isCurrent = true, otherWorktrees = emptyList()))
+        assertEquals("(worktree: kotlin-jps)", checkoutMarker(isCurrent = false, listOf(second)))
+        assertEquals("(current) (worktree: kotlin-jps, kotlin-old)", checkoutMarker(isCurrent = true, listOf(second, missing)))
+        assertEquals("Checked out in ${second.path}", checkedOutText(listOf(second)))
+        assertNull(checkedOutText(emptyList()))
     }
 
     @Test

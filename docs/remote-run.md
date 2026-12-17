@@ -25,6 +25,9 @@ follows it until it finishes. It is the same run a GitHub `/dry-run` comment or 
 - Branches that do not exist locally are listed, in gray and marked "(remote)", for your own open `JetBrains/kotlin` pull
   requests, which needs a GitHub account configured in the IDE, and while one of their runs is unfinished. Other
   branches disappear once they are deleted locally; the runs launched from the IDE show up again if the branch does.
+- A branch that is checked out in another worktree is marked "(worktree: …)" with the name of the worktree's folder; the
+  tooltip shows the full path. The worktrees are read again every 30 seconds while the tool window is visible, after
+  changes in the repository and on **Refresh**.
 - Groups start expanded and branches collapsed. Use **Expand All Branches** or **Collapse All Branches** in the toolbar
   to change the currently displayed branch rows; these controls do not expand or collapse build and failed-test rows.
   Expanding all branches also expands their groups, collapsing them keeps the groups as they are. Individual expansion
