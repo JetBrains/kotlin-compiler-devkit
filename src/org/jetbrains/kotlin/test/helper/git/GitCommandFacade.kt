@@ -17,6 +17,7 @@ import git4idea.commands.Git
 import git4idea.commands.GitCommand
 import git4idea.commands.GitCommandResult
 import git4idea.commands.GitLineHandler
+import git4idea.config.GitSharedSettings
 import git4idea.repo.GitRemote
 import git4idea.repo.GitRepository
 import kotlinx.coroutines.CancellationException
@@ -217,23 +218,76 @@ object Git {
      * This is deliberately not simply the branch upstream, which may point to a fork or the mirror.
      */
     internal fun teamCityRemoteChoice(repository: GitRepository, branchName: String): TeamCityRemoteChoice {
-        val remotes = repository.remotes.map { remote -> RemoteCandidate(remote.name, remote.urls + remote.pushUrls) }
         val upstreamRemoteName = repository.getBranchTrackInfo(branchName)?.remote?.name
 
-        return chooseTeamCityRemote(remotes, upstreamRemoteName)
+        return chooseTeamCityRemote(remoteCandidates(repository), upstreamRemoteName)
+    }
+
+    private fun remoteCandidates(repository: GitRepository): List<RemoteCandidate> =
+        repository.remotes.map { remote -> RemoteCandidate(remote.name, remote.urls + remote.pushUrls) }
+
+    /**
+     * The name GitHub and TeamCity know the local branch [branchName] by: its upstream can have
+     * another name. A branch that does not exist locally keeps its name. An upstream that was
+     * deleted from the remote is unknown here, see [configuredRemoteBranchNames].
+     */
+    internal fun remoteBranchName(repository: GitRepository, branchName: String): String {
+        val upstream = repository.getBranchTrackInfo(branchName)?.remoteBranch
+            ?.let { branch -> UpstreamBranch(branch.remote.name, branch.nameForRemoteOperations) }
+
+        return remoteBranchName(repository, branchName, upstream)
+    }
+
+    private fun remoteBranchName(repository: GitRepository, branchName: String, upstream: UpstreamBranch?): String =
+        remoteBranchName(
+            branchName,
+            upstream,
+            teamCityRemoteName = chooseTeamCityRemote(remoteCandidates(repository), upstream?.remoteName).remoteName,
+            isProtected = GitSharedSettings.getInstance(repository.project)::isBranchProtected,
+        )
+
+    /**
+     * The [remoteBranchName] of every local branch of [repository], by the name of the local one. As
+     * it reads the Git configuration, it also finds upstreams that were deleted from the remote, as
+     * those of merged branches often are.
+     */
+    context(project: Project)
+    internal suspend fun configuredRemoteBranchNames(repository: GitRepository): Map<String, String> {
+        val branchNames = repository.branches.localBranches.map { branch -> branch.name }
+        val result = coroutineToIndicator {
+            git.runCommand {
+                GitLineHandler(project, repository.root, GitCommand.FOR_EACH_REF).apply {
+                    setSilent(true)
+                    addParameters("--format=%(refname) %(upstream:remotename) %(upstream:remoteref)", "refs/heads")
+                }
+            }
+        }
+
+        if (!result.success()) {
+            logger.warn("Failed to read the upstreams of the local branches of ${repository.root}")
+            return branchNames.associateWith { branchName -> remoteBranchName(repository, branchName) }
+        }
+
+        val upstreams = parseUpstreamBranches(result.output)
+        return branchNames.associateWith { branchName -> remoteBranchName(repository, branchName, upstreams[branchName]) }
     }
 
     /**
-     * How the local branch [branchName] relates to the same-named branch on [remote],
+     * How the local branch [branchName] relates to the branch [remoteBranchName] on [remote],
      * based on the remote-tracking ref (as fresh as the last fetch or push).
      */
     context(project: Project)
-    internal suspend fun branchPushState(repository: GitRepository, remote: GitRemote, branchName: String): BranchPushState {
+    internal suspend fun branchPushState(
+        repository: GitRepository,
+        remote: GitRemote,
+        branchName: String,
+        remoteBranchName: String,
+    ): BranchPushState {
         val localRef = "refs/heads/$branchName"
-        val remoteRef = "refs/remotes/${remote.name}/$branchName"
+        val remoteRef = "refs/remotes/${remote.name}/$remoteBranchName"
 
         val hasLocalBranch = repository.branches.findLocalBranch(branchName) != null
-        val hasRemoteBranch = repository.branches.findRemoteBranch("${remote.name}/$branchName") != null
+        val hasRemoteBranch = repository.branches.findRemoteBranch("${remote.name}/$remoteBranchName") != null
 
         val aheadCount = if (hasLocalBranch && hasRemoteBranch) revListCount(repository, "$remoteRef..$localRef") else null
         val behindCount = if (aheadCount != null) revListCount(repository, "$localRef..$remoteRef") else null
@@ -298,11 +352,7 @@ object Git {
     }
 
     private fun remoteNameOfBranch(repository: GitRepository, branchName: String): String =
-        when (val choice = teamCityRemoteChoice(repository, branchName)) {
-            is TeamCityRemoteChoice.GitHubSource -> choice.remoteName
-            is TeamCityRemoteChoice.MirrorOnly -> choice.remoteName
-            TeamCityRemoteChoice.None -> DEFAULT_ORIGIN
-        }
+        teamCityRemoteChoice(repository, branchName).remoteName ?: DEFAULT_ORIGIN
 
     /**
      * Like [fetchRemoteBranch], but shows the progress and reports a failure to the user.
@@ -327,11 +377,16 @@ object Git {
     }
 
     /**
-     * Pushes the local branch [branchName] to the same-named branch on [remote] and waits for the result.
+     * Pushes the local branch [branchName] to the branch [remoteBranchName] on [remote] and waits for the result.
      * Never force-pushes. Registers [remote] as upstream only if the branch has no upstream yet.
      * The repository state is refreshed afterwards. Returns false when the push failed.
      */
-    suspend fun pushBranchAndWait(repository: GitRepository, remote: GitRemote, branchName: String): Boolean {
+    suspend fun pushBranchAndWait(
+        repository: GitRepository,
+        remote: GitRemote,
+        branchName: String,
+        remoteBranchName: String,
+    ): Boolean {
         val pushUrl = remote.pushUrls.firstOrNull() ?: remote.firstUrl
         if (pushUrl == null) {
             logger.warn("Remote ${remote.name} has no URL to push $branchName to")
@@ -340,13 +395,13 @@ object Git {
 
         val setUpstream = repository.getBranchTrackInfo(branchName) == null
         val result = coroutineToIndicator {
-            git.push(repository, remote.name, pushUrl, "refs/heads/$branchName:refs/heads/$branchName", setUpstream)
+            git.push(repository, remote.name, pushUrl, "refs/heads/$branchName:refs/heads/$remoteBranchName", setUpstream)
         }
 
         repository.update()
 
         if (!result.success()) {
-            logger.warn("Failed to push $branchName to ${remote.name}: ${result.errorOutputAsJoinedString}")
+            logger.warn("Failed to push $branchName to ${remote.name}/$remoteBranchName: ${result.errorOutputAsJoinedString}")
             return false
         }
 
@@ -451,7 +506,7 @@ object Git {
 }
 
 /**
- * How a branch relates to the same-named branch on the TeamCity remote.
+ * How a branch relates to its counterpart on the TeamCity remote.
  */
 internal enum class BranchPushState {
     /**
@@ -531,6 +586,48 @@ internal fun parseBranchCommitTimes(lines: List<String>): Map<String, Instant> =
     }.toMap()
 
 /**
+ * The branch [name] on the remote [remoteName] that a local branch tracks.
+ */
+internal data class UpstreamBranch(val remoteName: String, val name: String)
+
+/**
+ * Parses lines of the full name of a local branch, the name of its upstream remote and the full name
+ * of its upstream there; other lines, as those of branches without an upstream, are skipped.
+ */
+internal fun parseUpstreamBranches(lines: List<String>): Map<String, UpstreamBranch> =
+    lines.mapNotNull { line ->
+        val (branchName, remoteName, upstreamName) = line.split(' ')
+            .takeIf { parts -> parts.size == 3 && parts.none(String::isEmpty) }
+            ?.map { part -> part.removePrefix("refs/heads/") }
+            ?: return@mapNotNull null
+
+        branchName to UpstreamBranch(remoteName, upstreamName)
+    }.toMap()
+
+/**
+ * The name of the branch on the remote [teamCityRemoteName] that belongs to the local branch
+ * [branchName]: that of its [upstream], or else the same name.
+ *
+ * An upstream on another remote, e.g. a fork, does not count. Neither does a protected one, such as
+ * `master`: a branch created from `origin/master` tracks it, but must never be pushed to it.
+ */
+internal fun remoteBranchName(
+    branchName: String,
+    upstream: UpstreamBranch?,
+    teamCityRemoteName: String?,
+    isProtected: (branchName: String) -> Boolean,
+): String {
+    /* Spelled out: at top level, `Git` resolves to the imported git4idea class. */
+    val mainBranch = org.jetbrains.kotlin.test.helper.git.Git.MAIN_BRANCH
+
+    val isCounterpart = upstream != null &&
+        upstream.remoteName == teamCityRemoteName &&
+        upstream.name != mainBranch &&
+        !isProtected(upstream.name)
+    return if (isCounterpart) upstream.name else branchName
+}
+
+/**
  * The repository the TeamCity Kotlin VCS root builds branches from
  * (verified via the read-only TeamCity REST API: VCS root `Kotlin_KotlinDev_Kotlin`, git@github.com:JetBrains/kotlin.git).
  */
@@ -550,20 +647,24 @@ internal data class RemoteCandidate(val name: String, val urls: List<String>)
  * The remote a TeamCity test launch checks and pushes the branch against.
  */
 internal sealed interface TeamCityRemoteChoice {
+    val remoteName: String?
+
     /**
      * A github.com/JetBrains/kotlin remote: the repository TeamCity builds from.
      */
-    data class GitHubSource(val remoteName: String) : TeamCityRemoteChoice
+    data class GitHubSource(override val remoteName: String) : TeamCityRemoteChoice
 
     /**
      * Only the git.jetbrains.team mirror is configured; launching needs an explicit confirmation.
      */
-    data class MirrorOnly(val remoteName: String) : TeamCityRemoteChoice
+    data class MirrorOnly(override val remoteName: String) : TeamCityRemoteChoice
 
     /**
      * Neither (e.g. only a personal fork): launching is refused.
      */
-    data object None : TeamCityRemoteChoice
+    data object None : TeamCityRemoteChoice {
+        override val remoteName: String? get() = null
+    }
 }
 
 /**

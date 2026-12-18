@@ -118,6 +118,7 @@ private class BranchGroupNode(val group: RemoteRunBranchGroup) : DefaultMutableT
 /**
  * One branch under its group.
  *
+ * @property differingRemoteName the name of the branch on GitHub and TeamCity if it is not [branchName].
  * @property isRemoteOnly whether the branch does not exist locally; see [buildsOfListedBranches] for why it is listed.
  * @property pullRequest the open or merged pull request of the branch.
  * @property otherWorktrees where the branch is checked out besides the project's own checkout.
@@ -125,6 +126,7 @@ private class BranchGroupNode(val group: RemoteRunBranchGroup) : DefaultMutableT
  */
 private class BranchNode(
     val branchName: String,
+    val differingRemoteName: String?,
     val isCurrent: Boolean,
     val isRemoteOnly: Boolean,
     val pullRequest: BranchPullRequest?,
@@ -180,10 +182,13 @@ private class PendingLaunchNode(val progress: TeamCityLaunchProgress) : DefaultM
 
 /**
  * Everything the tree shows; the tree is rebuilt only when this changes.
+ *
+ * The branches go by the names they are listed by, which [remoteBranchNames] translates.
  */
 private data class TreeContent(
     val currentBranchName: String?,
     val localBranchNames: List<String>,
+    val remoteBranchNames: RemoteBranchNames,
     val launchProgress: TeamCityLaunchProgress?,
     val builds: List<RememberedTeamCityBuild>,
     val pinnedBuildIds: Set<String>,
@@ -523,8 +528,15 @@ private class RemoteRunToolWindowPanel(
      * Resolves the open or merged pull request of every listed branch through the GitHub plugin.
      */
     private fun requestPullRequestRefresh() {
-        GitHubPullRequestService.getInstance(project).requestRefresh(shownContent?.localBranchNames.orEmpty())
+        val branchNames = shownContent?.localBranchNames.orEmpty().map(::remoteBranchName)
+        GitHubPullRequestService.getInstance(project).requestRefresh(branchNames)
     }
+
+    /**
+     * The name GitHub and TeamCity know the branch by that the tree lists as [listedName].
+     */
+    private fun remoteBranchName(listedName: String): String =
+        shownContent?.remoteBranchNames?.remoteName(listedName) ?: listedName
 
     private fun createToolbar(): ActionToolbar {
         val actionGroup = DefaultActionGroup(
@@ -626,13 +638,21 @@ private class RemoteRunToolWindowPanel(
         val repository = project.kotlinMonorepoRepository()
         val statusService = TeamCityBuildStatusService.getInstance(project)
         val pullRequestService = GitHubPullRequestService.getInstance(project)
-        val rememberedBuilds = RememberedTeamCityBuildStore.getInstance(project).builds()
-        val fetchedBuilds = statusService.fetchedBranchBuilds()
         val localBranchNames = repository?.branches?.localBranches?.map { branch -> branch.name }.orEmpty()
         val currentBranchName = repository?.currentBranch?.name
-        val pullRequestsByBranch = pullRequestService.pullRequests()
+
+        /* The services know the branches by their remote names; everything below uses the listed ones. */
+        val remoteBranchNames = RemoteBranchNames(
+            if (repository == null) emptyMap()
+            else localBranchNames.associateWith { branchName -> Git.remoteBranchName(repository, branchName) },
+        )
+        val rememberedBuilds =
+            remoteBranchNames.withListedNames(RememberedTeamCityBuildStore.getInstance(project).builds())
+        val fetchedBuilds = remoteBranchNames.withListedNames(statusService.fetchedBranchBuilds())
+        val pullRequestsByBranch = remoteBranchNames.byListedName(pullRequestService.pullRequests())
         val remotePullRequestBranchNames = remotePullRequestBranchNames(
-            ownPullRequestBranchNames = pullRequestService.ownPullRequestBranches(),
+            ownPullRequestBranchNames = pullRequestService.ownPullRequestBranches()
+                .filterNotTo(mutableSetOf(), remoteBranchNames::hasLocalBranch),
             localBranchNames = localBranchNames,
             pullRequestsByBranch = pullRequestsByBranch,
         )
@@ -646,12 +666,14 @@ private class RemoteRunToolWindowPanel(
         val content = TreeContent(
             currentBranchName = currentBranchName,
             localBranchNames = localBranchNames,
+            remoteBranchNames = remoteBranchNames,
             launchProgress = TeamCityTestLaunchService.getInstance(project).launchProgress,
             builds = builds,
             pinnedBuildIds = pinnedBuildIds(
                 remembered = rememberedBuilds,
                 fetched = fetchedBuilds,
-                requestedBranchNames = statusService.requestedBranchNames(),
+                requestedBranchNames =
+                    statusService.requestedBranchNames().flatMapTo(mutableSetOf(), remoteBranchNames::listedNames),
                 currentBranchName = currentBranchName,
                 pullRequestsByBranch = pullRequestsByBranch,
             ),
@@ -716,6 +738,7 @@ private class RemoteRunToolWindowPanel(
                 branchNodes().map { node -> node.branchName },
                 content.filterText,
                 content.pullRequestTitlesByBranch,
+                content.remoteBranchNames.differingRemoteNames,
             )
             val bestBranchNode = branchNodes().firstOrNull { node -> node.branchName == bestBranchName }
             if (bestBranchNode != null) {
@@ -815,18 +838,25 @@ private class RemoteRunToolWindowPanel(
             remotePullRequestBranchNames = content.remotePullRequestBranchNames,
             pullRequestsByBranch = content.pullRequestsByBranch,
         ).let { branchNames ->
-            filterRemoteRunBranchNames(branchNames, content.filterText, content.pullRequestTitlesByBranch)
+            filterRemoteRunBranchNames(
+                branchNames,
+                content.filterText,
+                content.pullRequestTitlesByBranch,
+                content.remoteBranchNames.differingRemoteNames,
+            )
         }
 
         val root = DefaultMutableTreeNode("Remote Run")
         val groupNodes = mutableMapOf<RemoteRunBranchGroup, BranchGroupNode>()
         /* A new branch without commits is checked out, but not among the local branches yet. */
         val existingBranchNames = content.localBranchNames.toSet() + listOfNotNull(currentBranchName)
+        val differingRemoteNames = content.remoteBranchNames.differingRemoteNames
         for (branchName in orderedBranchNames) {
             val branchPullRequest = content.pullRequestsByBranch[branchName]
             val branchBuilds = buildsByBranch[branchName].orEmpty()
             val branchNode = BranchNode(
                 branchName,
+                differingRemoteName = differingRemoteNames[branchName],
                 isCurrent = branchName == currentBranchName,
                 isRemoteOnly = branchName !in existingBranchNames,
                 pullRequest = branchPullRequest,
@@ -1068,7 +1098,7 @@ private class RemoteRunToolWindowPanel(
 
         override fun actionPerformed(e: AnActionEvent) {
             val branchName = selectedBranchName() ?: return
-            TeamCityBuildStatusService.getInstance(project).requestBranchRefresh(branchName)
+            TeamCityBuildStatusService.getInstance(project).requestBranchRefresh(remoteBranchName(branchName))
             requestPullRequestRefresh()
         }
     }
@@ -1273,7 +1303,7 @@ private class RemoteRunToolWindowPanel(
 
         override fun actionPerformed(e: AnActionEvent) {
             val branchName = selectedBranchName() ?: return
-            BrowserUtil.browse(kotlinPullRequestCompareUrl(branchName))
+            BrowserUtil.browse(kotlinPullRequestCompareUrl(remoteBranchName(branchName)))
         }
     }
 
@@ -1437,6 +1467,16 @@ private class RemoteRunToolWindowPanel(
                             branchNameAttributes,
                             if (value.isRemoteOnly) SimpleTextAttributes.GRAYED_BOLD_ATTRIBUTES
                             else SimpleTextAttributes.REGULAR_BOLD_ATTRIBUTES,
+                        )
+                    }
+                    value.differingRemoteName?.let { remoteName ->
+                        append(" → ", SimpleTextAttributes.GRAYED_ATTRIBUTES)
+                        SpeedSearchUtil.appendColoredFragments(
+                            this,
+                            remoteName,
+                            remoteRunMatchingRanges(remoteName, searchField.text).orEmpty(),
+                            SimpleTextAttributes.GRAYED_ATTRIBUTES,
+                            SimpleTextAttributes.GRAYED_BOLD_ATTRIBUTES,
                         )
                     }
                     if (value.isRemoteOnly) {
@@ -1914,32 +1954,36 @@ internal fun remoteRunMatchingRanges(text: String, query: String): List<TextRang
     remoteRunBranchMatcher(query)?.match(text)?.map { fragment -> TextRange(fragment.startOffset, fragment.endOffset) }
 
 /**
- * Keeps the branches whose name or pull request title matches [query].
+ * Keeps the branches whose name, remote name or pull request title matches [query].
  */
 internal fun filterRemoteRunBranchNames(
     branchNames: List<String>,
     query: String,
     pullRequestTitlesByBranch: Map<String, String> = emptyMap(),
+    remoteNamesByBranch: Map<String, String> = emptyMap(),
 ): List<String> {
     val matcher = remoteRunBranchMatcher(query) ?: return branchNames
 
     return branchNames.filter { branchName ->
-        matcher.match(branchName) != null ||
-            pullRequestTitlesByBranch[branchName]?.let { title -> matcher.match(title) } != null
+        listOfNotNull(branchName, remoteNamesByBranch[branchName], pullRequestTitlesByBranch[branchName])
+            .any { text -> matcher.match(text) != null }
     }
 }
 
 /**
- * The branch whose name matches [query] best or, when no name matches, whose pull request title does.
+ * The branch whose name matches [query] best or, when no name matches, whose remote name does or
+ * else whose pull request title does.
  */
 internal fun bestMatchingRemoteRunBranchName(
     branchNames: List<String>,
     query: String,
     pullRequestTitlesByBranch: Map<String, String> = emptyMap(),
+    remoteNamesByBranch: Map<String, String> = emptyMap(),
 ): String? {
     val matcher = remoteRunBranchMatcher(query) ?: return null
 
     return bestMatchingBranchName(branchNames, matcher) { branchName -> branchName }
+        ?: bestMatchingBranchName(branchNames, matcher) { branchName -> remoteNamesByBranch[branchName] }
         ?: bestMatchingBranchName(branchNames, matcher) { branchName -> pullRequestTitlesByBranch[branchName] }
 }
 

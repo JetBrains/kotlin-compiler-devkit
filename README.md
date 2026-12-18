@@ -265,6 +265,7 @@ The "Kotlin PRs & Builds" tool window launches and follows the aggregate TeamCit
   line under the tree explains the outcome. Any branch can also be fetched on demand from its context menu
   ("Refresh Branch").
 - Branches can be searched by name and pull request title; their icon shows the latest run status.
+- A local branch whose upstream has another name shows the pull request and the builds of its upstream.
 - Branches of your own open `JetBrains/kotlin` pull requests and branches with unfinished runs are listed even when they
   do not exist locally, in gray and marked "(remote)".
 - Branches that are checked out in another worktree are marked with the name of its folder.

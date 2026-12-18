@@ -15,7 +15,7 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import org.jetbrains.kotlin.test.helper.MyBundle
-import org.jetbrains.kotlin.test.helper.git.currentBranchName
+import org.jetbrains.kotlin.test.helper.git.currentRemoteBranchName
 import org.jetbrains.kotlin.test.helper.github.BranchPullRequest
 import org.jetbrains.kotlin.test.helper.github.GitHubPullRequestService
 
@@ -567,7 +567,7 @@ internal class TeamCityBuildStatusService(private val project: Project, private 
         withTimeoutOrNull(pullRequestsTimeout) { pullRequestService.awaitRefresh() }
 
         return branchNamesToFetchBuildsFor(
-            currentBranchName = project.currentBranchName(),
+            currentBranchName = project.currentRemoteBranchName(),
             pullRequestsByBranch = pullRequestService.pullRequests(),
             alreadyFetchedBranchNames = alreadyFetchedBranchNames,
         )

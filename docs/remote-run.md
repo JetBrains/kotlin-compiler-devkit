@@ -22,6 +22,11 @@ follows it until it finishes. It is the same run a GitHub `/dry-run` comment or 
   review status unknown, merged, no pull request. Groups without branches are hidden. Within a group, the current branch
   comes first, then the others by their latest run, then the rest by name. The search field filters them by branch name
   and pull request title, with the same fuzzy matching as the Git branches popup.
+- A local branch whose upstream on the `JetBrains/kotlin` remote has another name is listed as "local → upstream", and
+  everything about it uses the upstream: its pull request, its builds, launches with their push, "Create Pull Request" and
+  removing finished branches. The search matches both names. Upstreams on other remotes, `master` and the branches
+  protected in the Git settings are ignored, so a branch created from `origin/master` is never pushed there. An upstream
+  that was deleted from the remote and pruned locally is only used for removing finished branches.
 - Branches that do not exist locally are listed, in gray and marked "(remote)", for your own open `JetBrains/kotlin` pull
   requests, which needs a GitHub account configured in the IDE, and while one of their runs is unfinished. Other
   branches disappear once they are deleted locally; the runs launched from the IDE show up again if the branch does.
@@ -129,6 +134,7 @@ GitHub code lives in `src/org/jetbrains/kotlin/test/helper/github`.
 | `TeamCityTestLaunchService.kt` | Launch and stop flow: checks, dialogs, progress, CLI calls |
 | `TeamCityCli.kt` | Command lines and output parsing for the `teamcity` CLI |
 | `GitCommandFacade.kt` | Picks the TeamCity remote, computes the branch push state, fetches and checks out remote-only branches |
+| `RemoteBranchNames.kt` | Translates between the names of local branches and those of their upstreams, which GitHub, TeamCity and the services use |
 | `RememberedTeamCityBuild.kt` | Persists launched builds per project |
 | `TeamCityBuildStatusService.kt` | Polls build statuses and failed tests; fetches branch builds and safe merges per round and on demand |
 | `TeamCityBranchBuilds.kt` | Fetches the aggregate builds and safe merges of the requested branches, and the build queue |
@@ -145,7 +151,8 @@ GitHub code lives in `src/org/jetbrains/kotlin/test/helper/github`.
 
 1. The branch is checked against the GitHub `JetBrains/kotlin` remote, using the remote-tracking refs from the last
    fetch; a branch that is neither known locally nor on the remote is fetched first. Unpushed commits ask to push
-   first; diverged, missing or detached branches are refused.
+   first; diverged, missing or detached branches are refused. A branch is also diverged after a rebase until it is
+   force-pushed.
 2. If the branch already has unfinished builds, the user is asked to stop them (default), keep them or cancel.
 3. The CLI checks the login (`teamcity auth status`) and, if needed, runs `teamcity auth login` in a Run console.
 4. `teamcity run start Kotlin_KotlinDev_AggregateTrigger --branch <branch> --no-push --json --no-input` runs in a

@@ -15,3 +15,12 @@ fun Project.kotlinMonorepoRepository(): GitRepository? =
  */
 fun Project.currentBranchName(): String? =
     kotlinMonorepoRepository()?.currentBranch?.name
+
+/**
+ * The name GitHub and TeamCity know the currently checked out monorepo branch by, see
+ * [Git.remoteBranchName], or null when HEAD is detached.
+ */
+fun Project.currentRemoteBranchName(): String? {
+    val repository = kotlinMonorepoRepository() ?: return null
+    return repository.currentBranch?.let { branch -> Git.remoteBranchName(repository, branch.name) }
+}

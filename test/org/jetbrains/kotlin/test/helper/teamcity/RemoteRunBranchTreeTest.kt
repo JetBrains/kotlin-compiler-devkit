@@ -311,6 +311,20 @@ class RemoteRunBranchTreeTest {
     }
 
     @Test
+    fun filterAlsoMatchesRemoteNames() {
+        val remoteNames = mapOf("backup/old" to "sellmair/KT-456")
+
+        assertEquals(
+            listOf("rr/sellmair/KT-123", "backup/old"),
+            filterRemoteRunBranchNames(branches, "kt-", remoteNamesByBranch = remoteNames),
+        )
+        assertEquals(
+            "backup/old",
+            bestMatchingRemoteRunBranchName(branches, "kt-456", mapOf("master" to "KT-456"), remoteNames),
+        )
+    }
+
+    @Test
     fun filterWithoutMatchIsEmpty() {
         assertEquals(emptyList(), filterRemoteRunBranchNames(branches, "nothing"))
     }

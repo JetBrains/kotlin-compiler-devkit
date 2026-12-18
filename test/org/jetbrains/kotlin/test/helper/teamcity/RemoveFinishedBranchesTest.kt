@@ -38,6 +38,16 @@ class RemoveFinishedBranchesTest {
     }
 
     @Test
+    fun finishedBranchesAreListedByTheNamesOfTheLocalBranches() {
+        val finishedBranches = finishedLocalBranches(
+            listOf(finishedBranch("KT-1"), finishedBranch("same")),
+            remoteNamesByLocalBranch = mapOf("first" to "KT-1", "second" to "KT-1", "same" to "same", "open" to "KT-2"),
+        )
+
+        assertEquals(listOf("first", "second", "same").map(::finishedBranch), finishedBranches)
+    }
+
+    @Test
     fun aBranchWithAMissingWorktreeCannotBeRemoved() {
         assertTrue(removableBranch().isRemovable)
         assertTrue(removableBranch(worktree).isRemovable)

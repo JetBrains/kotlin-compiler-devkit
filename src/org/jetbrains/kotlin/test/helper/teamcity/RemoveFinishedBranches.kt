@@ -56,6 +56,20 @@ internal data class RemovableBranch(
 }
 
 /**
+ * The [finishedBranches], which are named as on GitHub, by the names of the local branches they
+ * belong to; [remoteNamesByLocalBranch] has the remote name of every local branch.
+ */
+internal fun finishedLocalBranches(
+    finishedBranches: List<FinishedPullRequestBranch>,
+    remoteNamesByLocalBranch: Map<String, String>,
+): List<FinishedPullRequestBranch> {
+    val finishedBranchesByName = finishedBranches.associateBy { branch -> branch.branchName }
+    return remoteNamesByLocalBranch.mapNotNull { (localName, remoteName) ->
+        finishedBranchesByName[remoteName]?.copy(branchName = localName)
+    }
+}
+
+/**
  * Compares the time of the last commit with the end of the pull request, not the commits: the merge
  * bots rebase pull requests, so the commits of a merged branch differ from the merged ones anyway.
  * A branch with an unknown time counts as one with newer commits.
@@ -92,13 +106,13 @@ internal fun worktreesToDetach(branch: RemovableBranch, currentWorktrees: List<B
  * notifications offer to restore them. Worktrees that have one of them checked out are detached first.
  */
 internal suspend fun removeFinishedPullRequestBranches(project: Project, repository: GitRepository) {
-    val candidates = repository.branches.localBranches.map { branch -> branch.name } - MASTER_BRANCH_NAME
-
     val progressTitle = MyBundle.message("teamcity.remove.branches.progress")
     val (finished, removable) = withBackgroundProgress(project, progressTitle, cancellable = true) {
-        val finished = GitHubPullRequestService.getInstance(project).findFinishedPullRequestBranches(candidates)
+        val candidates = context(project) { Git.configuredRemoteBranchNames(repository) } - MASTER_BRANCH_NAME
+        val finished = GitHubPullRequestService.getInstance(project).findFinishedPullRequestBranches(candidates.values)
+        val finishedLocalBranches = finishedLocalBranches(finished.branches, candidates)
         val lastCommitTimes = context(project) { Git.localBranchCommitTimes(repository) }
-        finished to removableBranches(finished.branches, lastCommitTimes, Git.worktreesByBranch(repository))
+        finished to removableBranches(finishedLocalBranches, lastCommitTimes, Git.worktreesByBranch(repository))
     }
 
     val selectedBranches = withContext(Dispatchers.EDT) {

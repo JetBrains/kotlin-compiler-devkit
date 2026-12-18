@@ -182,31 +182,34 @@ internal class TeamCityTestLaunchService(private val project: Project, private v
             notifyLaunchError(MyBundle.message("teamcity.launch.detached.head"))
             return
         }
+        val remoteBranchName = Git.remoteBranchName(repository, branchName)
 
         val statusService = TeamCityBuildStatusService.getInstance(project)
         val buildsToStop = askAboutUnfinishedBuilds(
-            branchName,
+            remoteBranchName,
             unfinishedBuildsOnBranch(
                 builds = RememberedTeamCityBuildStore.getInstance(project).builds(),
                 statusOf = statusService::status,
-                branchName = branchName,
+                branchName = remoteBranchName,
             ),
         ) ?: return
 
         val remote = chooseRemote(repository, branchName) ?: return
 
-        launchSteps.step(MyBundle.message("teamcity.launch.step.push.state", branchName, remote.name))
-        if (!ensureBranchIsPushed(repository, remote, branchName, launchSteps)) return
+        launchSteps.step(
+            MyBundle.message("teamcity.launch.step.push.state", branchName, "${remote.name}/$remoteBranchName"),
+        )
+        if (!ensureBranchIsPushed(repository, remote, branchName, remoteBranchName, launchSteps)) return
 
         val pullRequest = if (isSafeMergeDryRun) {
             launchSteps.step(MyBundle.message("teamcity.launch.step.pull.request"))
-            when (val result = findOpenKotlinPullRequest(branchName)) {
+            when (val result = findOpenKotlinPullRequest(remoteBranchName)) {
                 is OpenKotlinPullRequestResult.Found -> result.pullRequest
                 OpenKotlinPullRequestResult.NotFound -> {
                     notifyLaunchError(
                         MyBundle.message(
                             "teamcity.launch.safe.merge.dry.run.no.pull.request",
-                            branchName
+                            remoteBranchName
                         )
                     )
                     return
@@ -216,7 +219,7 @@ internal class TeamCityTestLaunchService(private val project: Project, private v
                     notifyLaunchError(
                         MyBundle.message(
                             "teamcity.launch.safe.merge.dry.run.ambiguous.pull.request",
-                            branchName
+                            remoteBranchName
                         )
                     )
                     return
@@ -275,9 +278,9 @@ internal class TeamCityTestLaunchService(private val project: Project, private v
         val buildEnvironment = pullRequest?.let(::safeMergeDryRunEnvironment).orEmpty()
         launchSteps.step(
             if (isSafeMergeDryRun) {
-                MyBundle.message("teamcity.launch.step.safe.merge.dry.run.trigger", branchName)
+                MyBundle.message("teamcity.launch.step.safe.merge.dry.run.trigger", remoteBranchName)
             } else {
-                MyBundle.message("teamcity.launch.step.trigger", branchName)
+                MyBundle.message("teamcity.launch.step.trigger", remoteBranchName)
             },
         )
 
@@ -286,19 +289,19 @@ internal class TeamCityTestLaunchService(private val project: Project, private v
                 commandLine = runStartCommandLine(
                     cliExecutable.absolutePath,
                     buildTypeId,
-                    branchName,
+                    remoteBranchName,
                     workingDirectory,
                     buildEnvironment,
                 ),
                 consoleTitle = MyBundle.message(
                     if (isSafeMergeDryRun) "teamcity.console.safe.merge.dry.run.title" else "teamcity.console.run.title",
-                    branchName,
+                    remoteBranchName,
                 ),
                 inBackground = true,
             )
         } catch (exception: CancellationException) {
             /* The CLI is stopped, but it may have queued the build already. */
-            notifyCancelledWhileTriggering(branchName, buildTypeId, isSafeMergeDryRun)
+            notifyCancelledWhileTriggering(remoteBranchName, buildTypeId, isSafeMergeDryRun)
             throw exception
         }
 
@@ -316,7 +319,7 @@ internal class TeamCityTestLaunchService(private val project: Project, private v
         val launchedBuild = parseLaunchedBuild(runResult.stdout)
 
         if (launchedBuild == null) {
-            notifyLaunchSuccess(branchName, buildUrl = null, isSafeMergeDryRun = isSafeMergeDryRun)
+            notifyLaunchSuccess(remoteBranchName, buildUrl = null, isSafeMergeDryRun = isSafeMergeDryRun)
             return
         }
 
@@ -324,7 +327,7 @@ internal class TeamCityTestLaunchService(private val project: Project, private v
             RememberedTeamCityBuild(
                 buildId = launchedBuild.buildId,
                 webUrl = launchedBuild.webUrl,
-                branchName = branchName,
+                branchName = remoteBranchName,
                 launchTimestamp = System.currentTimeMillis(),
                 isAggregateTrigger = !isSafeMergeDryRun,
                 isSafeMerge = isSafeMergeDryRun,
@@ -332,12 +335,12 @@ internal class TeamCityTestLaunchService(private val project: Project, private v
             ),
         )
         if (isSafeMergeDryRun) {
-            statusService.requestBranchRefresh(branchName)
+            statusService.requestBranchRefresh(remoteBranchName)
         } else {
             statusService.requestRefresh()
         }
 
-        notifyLaunchSuccess(branchName, launchedBuild.webUrl, isSafeMergeDryRun)
+        notifyLaunchSuccess(remoteBranchName, launchedBuild.webUrl, isSafeMergeDryRun)
     }
 
     fun stopBuilds(builds: List<RememberedTeamCityBuild>) {
@@ -473,7 +476,7 @@ internal class TeamCityTestLaunchService(private val project: Project, private v
     }
 
     /**
-     * The ask-to-push policy, checked against [remote] (where TeamCity sees the branch):
+     * The ask-to-push policy, checked against [remoteBranchName] on [remote] (where TeamCity sees the branch):
      * unpushed local commits or a branch missing on the remote ask before pushing;
      * diverged, missing or unreadable branches refuse and never force-push.
      * A branch unknown so far, e.g. one listed only for its pull request, is fetched first.
@@ -482,31 +485,37 @@ internal class TeamCityTestLaunchService(private val project: Project, private v
         repository: GitRepository,
         remote: GitRemote,
         branchName: String,
+        remoteBranchName: String,
         launchSteps: LaunchSteps,
     ): Boolean = with(project) {
-        val lastFetchedState = Git.branchPushState(repository, remote, branchName)
+        val lastFetchedState = Git.branchPushState(repository, remote, branchName, remoteBranchName)
         val isFetchedNow = lastFetchedState == BranchPushState.Missing &&
-            Git.fetchRemoteBranch(repository, remote.name, branchName)
-        val pushState = if (isFetchedNow) Git.branchPushState(repository, remote, branchName) else lastFetchedState
+            Git.fetchRemoteBranch(repository, remote.name, remoteBranchName)
+        val pushState = if (isFetchedNow) {
+            Git.branchPushState(repository, remote, branchName, remoteBranchName)
+        } else {
+            lastFetchedState
+        }
+        val pushTarget = "${remote.name}/$remoteBranchName"
 
         when (pushState) {
             BranchPushState.Pushed, BranchPushState.RemoteOnly -> true
 
             BranchPushState.Unpushed, BranchPushState.NotOnRemote -> {
-                if (!confirmPushDialog(branchName, remote.name)) return@with false
+                if (!confirmPushDialog(branchName, remote.name, pushTarget)) return@with false
 
-                launchSteps.step(MyBundle.message("teamcity.launch.step.push", branchName, remote.name))
+                launchSteps.step(MyBundle.message("teamcity.launch.step.push", branchName, pushTarget))
 
-                val pushed = Git.pushBranchAndWait(repository, remote, branchName)
+                val pushed = Git.pushBranchAndWait(repository, remote, branchName, remoteBranchName)
                 if (!pushed) {
-                    notifyLaunchError(MyBundle.message("teamcity.launch.push.failed", branchName, remote.name))
+                    notifyLaunchError(MyBundle.message("teamcity.launch.push.failed", branchName, pushTarget))
                 }
 
                 pushed
             }
 
             BranchPushState.Diverged -> {
-                notifyLaunchError(MyBundle.message("teamcity.launch.diverged", branchName, remote.name))
+                notifyLaunchError(MyBundle.message("teamcity.launch.diverged", branchName, remote.name, pushTarget))
                 false
             }
 
@@ -522,10 +531,14 @@ internal class TeamCityTestLaunchService(private val project: Project, private v
         }
     }
 
-    private suspend fun confirmPushDialog(branchName: String, remoteName: String): Boolean = withContext(Dispatchers.EDT) {
+    private suspend fun confirmPushDialog(
+        branchName: String,
+        remoteName: String,
+        pushTarget: String,
+    ): Boolean = withContext(Dispatchers.EDT) {
         MessageDialogBuilder.yesNo(
             MyBundle.message("teamcity.push.dialog.title"),
-            MyBundle.message("teamcity.push.dialog.message", branchName, remoteName),
+            MyBundle.message("teamcity.push.dialog.message", branchName, remoteName, pushTarget),
         ).ask(project)
     }
 

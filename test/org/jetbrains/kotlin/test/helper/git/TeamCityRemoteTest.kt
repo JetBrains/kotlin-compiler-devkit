@@ -113,4 +113,44 @@ class TeamCityRemoteTest {
             )
         }
     }
+
+    @Test
+    fun theUpstreamNamesTheRemoteBranch() {
+        assertEquals("KT-1", remoteBranchName("feature", UpstreamBranch("github", "KT-1")))
+        assertEquals("feature", remoteBranchName("feature", UpstreamBranch("github", "feature")))
+        assertEquals("feature", remoteBranchName("feature", upstream = null))
+    }
+
+    @Test
+    fun upstreamsThatMustNotBePushedToDoNotCount() {
+        assertEquals("feature", remoteBranchName("feature", UpstreamBranch("fork", "KT-1")))
+        assertEquals("feature", remoteBranchName("feature", UpstreamBranch("github", "master")))
+        assertEquals("feature", remoteBranchName("feature", UpstreamBranch("github", "2.4.0")))
+        assertEquals("master", remoteBranchName("master", UpstreamBranch("github", "master")))
+        assertEquals("feature", remoteBranchName("feature", UpstreamBranch("github", "KT-1"), teamCityRemoteName = null))
+    }
+
+    @Test
+    fun branchesWithoutUpstreamAreSkippedWhenParsing() {
+        val lines = listOf(
+            "refs/heads/me/feature github refs/heads/me/KT-1",
+            "refs/heads/local-only  ",
+            "refs/heads/tracks-local . refs/heads/master",
+            "",
+        )
+
+        assertEquals(
+            mapOf(
+                "me/feature" to UpstreamBranch("github", "me/KT-1"),
+                "tracks-local" to UpstreamBranch(".", "master"),
+            ),
+            parseUpstreamBranches(lines),
+        )
+    }
+
+    private fun remoteBranchName(
+        branchName: String,
+        upstream: UpstreamBranch?,
+        teamCityRemoteName: String? = "github",
+    ): String = remoteBranchName(branchName, upstream, teamCityRemoteName, isProtected = { name -> name == "2.4.0" })
 }

@@ -3,6 +3,12 @@
 
 # Changelog
 
+## 2026-12-18
+- Support local branches whose upstream has another name in the "Kotlin PRs & Builds" tool window. They show the pull
+  request and the builds of their upstream, whose name follows their own, instead of listing it as a separate "(remote)"
+  branch. Launching a test run, creating a pull request and removing the branches of finished pull requests use the
+  upstream, too.
+
 ## 2026-12-17
 - Mark branches that are checked out in another worktree with the name of its folder in the "Kotlin PRs & Builds" tool
   window. The tooltip shows the full path.
